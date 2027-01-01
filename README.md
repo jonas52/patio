@@ -128,9 +128,6 @@ python3 -m playwright install webkit chromium
 make test          # tous les tests
 make screenshots   # refait les images de cette page
 ```
-
-Le moteur, le serveur et l'interface se testent aussi sous Linux. Pour publier une version : **Actions > Publier une version > Run workflow**.
-
 ## Licence
 
 [GNU GPL v3](LICENSE). Tu peux utiliser, modifier et redistribuer Patio, à condition de publier sous la même licence le code des versions que tu distribues.
