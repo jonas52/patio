@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Patio" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="apple-touch-icon" href="icon.png" />
+    <title>Patio</title>
+    <link rel="stylesheet" href="remote.css" />
+  </head>
+  <body>
+    <div id="bg"></div>
+    <div id="msg" hidden role="status">
+      <div>
+        <b id="mb"></b>
+        <p id="ms"></p>
+      </div>
+      <button class="go" id="act" hidden></button>
+    </div>
+    <section id="v0">
+      <div class="cover" id="cover"></div>
+      <div>
+        <h1 id="t">Connexion…</h1>
+        <p class="cut" id="a"></p>
+      </div>
+      <div id="prog">
+        <input id="pos" type="range" min="0" max="1000" aria-label="Position dans le morceau" />
+        <div class="times">
+          <span id="p0"></span>
+          <span id="p1"></span>
+        </div>
+      </div>
+      <div class="tr" id="tr">
+        <button aria-label="Précédent" data-d="prev">
+          <svg viewBox="0 0 24 24"><path d="M6 5h2.400v14H6zM20 5v14L9.500 12z" /></svg>
+        </button>
+        <button class="pp" id="pp" aria-label="Lecture" data-d="toggle">
+          <svg viewBox="0 0 24 24"><path /></svg>
+        </button>
+        <button id="nx" aria-label="Suivant" data-d="next">
+          <svg viewBox="0 0 24 24"><path d="M15.600 5H18v14h-2.400zM4 5l10.500 7L4 19z" /></svg>
+        </button>
+      </div>
+      <div class="gv">
+        <label class="f">
+          Volume général
+          <output id="mo"></output>
+          <input id="m" type="range" min="0" max="100" aria-label="Volume général" />
+        </label>
+        <button class="mute" id="mu" aria-pressed="false">Muet</button>
+      </div>
+      <select id="src" aria-label="Source de la musique"></select>
+    </section>
+    <section id="v1" hidden>
+      <h2>Enceintes</h2>
+      <div id="sp"></div>
+      <p id="none">Aucune enceinte connectée au Mac.</p>
+    </section>
+    <section id="v2" hidden>
+      <h2>Ambiances</h2>
+      <div id="pre"></div>
+      <div class="two">
+        <button id="un">Annuler</button>
+        <button id="re">Rétablir</button>
+      </div>
+      <div class="card">
+        <b>Synchro automatique</b>
+        <p>
+          Le micro du Mac écoute chaque enceinte pour supprimer l'écho. La musique se coupe environ 20
+          secondes : pose le Mac là où tu écoutes et fais silence.
+        </p>
+        <button class="go" id="sy" style="margin-top: 12px; width: 100%">Lancer la synchro</button>
+      </div>
+    </section>
+    <nav role="tablist">
+      <button role="tab" aria-selected="true">Lecture</button>
+      <button role="tab" aria-selected="false">Enceintes</button>
+      <button role="tab" aria-selected="false">Ambiances</button>
+    </nav>
+    <div id="off" hidden>
+      <h1>Télécommande arrêtée</h1>
+      <p>Vérifie que ton iPhone est sur le même Wi-Fi et que la télécommande est active sur le Mac.</p>
+    </div>
+    <script src="remote.js"></script>
+  </body>
+</html>

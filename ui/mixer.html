@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"
+    />
+    <title>Patio</title>
+    <link rel="stylesheet" href="mixer.css" />
+  </head>
+  <body>
+    <div id="bg">
+      <i></i>
+      <i></i>
+    </div>
+    <div class="veil"></div>
+    <div class="desk">
+      <div class="lcd" id="lcd" role="status">
+        <div>
+          <strong id="big">Prêt à démarrer</strong>
+          <span id="small">Connecte tes enceintes en Bluetooth, puis clique sur Démarrer.</span>
+        </div>
+        <button class="go" id="act" hidden></button>
+        <button id="undo" disabled title="Annuler (Cmd + Z)">Annuler</button>
+        <button id="rem" aria-pressed="false">Télécommande</button>
+        <button class="go" id="start">Démarrer</button>
+      </div>
+      <div id="top"></div>
+      <div class="spk">
+        <div class="row">
+          <h2>Enceintes</h2>
+          <div class="row" id="pres"></div>
+          <button id="seeHid" hidden></button>
+        </div>
+        <div id="list"></div>
+      </div>
+      <div class="gen">
+        <h2>Général</h2>
+        <div class="fr" id="gen"></div>
+        <button class="go" id="auto">Synchro auto</button>
+        <button id="clicks" aria-pressed="false">Clics de test</button>
+        <button
+          id="keys"
+          aria-pressed="false"
+          title="Les touches de volume du clavier règlent le volume général"
+        >
+          Touches volume
+        </button>
+      </div>
+    </div>
+    <div id="modal" hidden>
+      <div class="card" role="dialog" aria-label="Télécommande iPhone">
+        <img id="qr" alt="QR code de la télécommande" />
+        <div class="info">
+          <h2>Télécommande iPhone</h2>
+          <p>Scanne ce code avec l'appareil photo de ton iPhone, sur le même Wi-Fi que le Mac.</p>
+          <input id="addr" readonly aria-label="Adresse de la télécommande" />
+          <p>
+            Ce lien contient un code secret : ne le partage qu'avec les personnes qui peuvent changer ta
+            musique. « Nouveau code » coupe l'accès aux anciens liens.
+          </p>
+          <div class="row">
+            <button class="go" id="remok">Fermer</button>
+            <button id="remnew">Nouveau code</button>
+            <button id="remoff">Arrêter</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="mixer.js"></script>
+  </body>
+</html>
