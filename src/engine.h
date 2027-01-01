@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Moteur audio de Patio. C pur, sans dépendance à macOS.
+// Moteur audio de Patio, commun à macOS et Windows.
 #ifndef ENGINE_H
 #define ENGINE_H
 #include <math.h>
@@ -11,6 +11,9 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #define SR 48000
 #define RING (1u << 17)
@@ -24,12 +27,18 @@ typedef _Atomic float AF;
 static float gSinc[(PHASES + 1) * TAPS];
 
 static double nowSec(void) {
-#ifdef __APPLE__
+#if defined(__APPLE__)
   return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) * 1e-9;  // même horloge que Core Audio
-#endif
+#elif defined(_WIN32)
+  LARGE_INTEGER t, f;  // même horloge que WASAPI
+  QueryPerformanceCounter(&t);
+  QueryPerformanceFrequency(&f);
+  return (double)t.QuadPart / (double)f.QuadPart;
+#else
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
   return t.tv_sec + t.tv_nsec * 1e-9;
+#endif
 }
 static void initSinc(void) {
   for (int p = 0; p <= PHASES; p++) {
@@ -402,11 +411,13 @@ static void* engineLoop(void* p) {
   Engine* e = p;
 #ifdef __APPLE__
   pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#elif defined(_WIN32)
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 #endif
   e->t0 = nowSec();
   while (e->run) {
     int64_t due = (int64_t)((nowSec() - e->t0) * SR) - e->done;
-    if (due > SR / 2) {  // le Mac sort de veille : on repart de maintenant
+    if (due > SR / 2) {  // sortie de veille : on repart de maintenant
       e->t0 += (double)due / SR;
       due = 0;
     }

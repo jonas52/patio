@@ -1,5 +1,7 @@
 import json
 
+from helpers import FAKE_APP, MIXER, TRACK
+
 SAVE_DELAY = 500  # l'interface enregistre 400 ms après le dernier changement
 
 
@@ -109,3 +111,33 @@ def test_volume_keys_and_mute(mixer):
     assert mixer.last("set")["gain"] == 0
     mixer.receive("cmd", {"do": "mute", "v": 0, "i": -1})
     assert mixer.last("set")["gain"] > 0
+
+
+def test_windows_wording(browser):
+    """La même interface, dans la fenêtre de l'app Windows."""
+    page = browser.new_page(viewport={"width": 1240, "height": 860})
+    page.add_init_script(
+        FAKE_APP.replace("window.webkit = {", "window.chrome = {")
+        .replace("messageHandlers: {\n    app: {", "...{\n    webview: {")
+    )
+    page.goto(MIXER)
+    page.wait_for_timeout(800)
+    assert page.evaluate("sent.some(m => m.c === 'ready')")
+    texts = page.evaluate("[...document.body.childNodes].map(e => e.textContent) + [...document.querySelectorAll('[title]')].map(e => e.title)")
+    assert "Tout le son du PC" in texts
+    assert "Ctrl + Z" in texts
+    visible = page.inner_text("body").replace("MacBook Pro", "")
+    assert "Mac" not in visible and "Cmd" not in visible
+
+    # Windows donne le titre de n'importe quelle app, pas seulement d'Apple Music et Spotify
+    page.evaluate("settings.decks[0].src = 'chrome.exe'")
+    page.evaluate("track => on('track', track)", TRACK | {"app": "chrome.exe"})
+    assert page.inner_text(".name") == TRACK["title"]
+    page.get_by_role("button", name="Morceau suivant").click()
+    assert page.evaluate("sent.at(-1).do ?? sent.at(-2).do") == "next"
+
+    page.evaluate("on('bat', { levels: { salon: 42 } })")
+    assert page.locator(".bat:visible").all_inner_texts() == ["42 %"]
+    page.evaluate("on('remote', { on: true, url: 'http://192.0.2.1:48618/" + "0" * 32 + "/' })")
+    assert page.locator("#qr").get_attribute("src").startswith("data:image/png")
+    page.close()

@@ -1,10 +1,13 @@
 CC ?= cc
 CFLAGS = -std=gnu11 -O2 -Wall -Wno-unused-function
 
-.PHONY: app install ui test test-engine test-ui screenshots format clean
+.PHONY: app windows install ui test test-engine test-ui screenshots format clean
 
 app:
 	bash install.sh --build-only
+
+windows:
+	bash scripts/build-windows.sh
 
 install:
 	bash install.sh
@@ -24,10 +27,11 @@ test-ui: ui
 	python3 -m pytest -q tests
 
 screenshots: test-ui
+	python3 scripts/graphics.py
 	python3 scripts/screenshots.py
 
 format:
-	clang-format -i src/*.h src/*.m tests/*.c
+	clang-format -i src/*.h src/*.m src/windows/*.h src/windows/*.c tests/*.c
 	npx prettier@3 --write ui tests/fake_app.js
 
 clean:

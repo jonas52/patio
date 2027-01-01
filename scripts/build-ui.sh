@@ -8,10 +8,11 @@ OUT="${1:-build/ui}"
 mkdir -p "$OUT"
 
 for page in mixer remote; do
-  awk -v css="ui/$page.css" -v js="ui/$page.js" '
+  awk '
+    function name(line) { match(line, /"[^"]+\.(css|js)"/); return "ui/" substr(line, RSTART + 1, RLENGTH - 2) }
     function include(file, line) { while ((getline line < file) > 0) print line; close(file) }
-    /<link rel="stylesheet"/ { print "<style>"; include(css); print "</style>"; next }
-    /<script src=/           { print "<script>"; include(js); print "</script>"; next }
+    /<link rel="stylesheet"/ { print "<style>"; include(name($0)); print "</style>"; next }
+    /<script src=/           { print "<script>"; include(name($0)); print "</script>"; next }
     { print }
   ' "ui/$page.html" > "$OUT/$page.html"
 done

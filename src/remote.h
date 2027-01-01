@@ -2,21 +2,58 @@
 // Télécommande : petit serveur web limité au réseau local, protégé par un code secret de 128 bits.
 #ifndef REMOTE_H
 #define REMOTE_H
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
-#include <errno.h>
 #include <netinet/in.h>
 #include <poll.h>
-#include <pthread.h>
 #include <signal.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#endif
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/socket.h>
-#include <sys/time.h>
 #include <unistd.h>
+
+// Sockets : seules ces quelques lignes changent entre les systèmes
+#ifdef _WIN32
+#define SHUT_WR SD_SEND
+#define poll WSAPoll
+#define SOCK_BIND_OPTION SO_EXCLUSIVEADDRUSE
+static void sockInit(void) {
+  WSADATA d;
+  WSAStartup(MAKEWORD(2, 2), &d);
+}
+static void sockClose(int fd) {
+  closesocket((SOCKET)fd);
+}
+static void sockTimeout(int fd, int seconds) {
+  DWORD t = (DWORD)seconds * 1000;
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char*)&t, sizeof t);
+  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (const char*)&t, sizeof t);
+}
+#else
+#define SOCK_BIND_OPTION SO_REUSEADDR
+static void sockInit(void) {
+  signal(SIGPIPE, SIG_IGN);
+}
+static void sockClose(int fd) {
+  close(fd);
+}
+static void sockTimeout(int fd, int seconds) {
+  struct timeval t = {seconds, 0};
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
+  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof t);
+}
+#endif
 
 typedef void (*RemoteCmd)(void* ctx, const char* what, double v, int i);
 typedef struct {
@@ -157,28 +194,26 @@ static void remoteHandle(Remote* r, int fd) {
 static void* remoteConn(void* a) {
   RemoteConn c = *(RemoteConn*)a;
   free(a);
-  struct timeval t = {4, 0};
-  setsockopt(c.fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
-  setsockopt(c.fd, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof t);
+  sockTimeout(c.fd, 4);
   remoteHandle(c.r, c.fd);
   shutdown(c.fd, SHUT_WR);
-  close(c.fd);
+  sockClose(c.fd);
   atomic_fetch_sub(&c.r->busy, 1);
   return NULL;
 }
 static void* remoteLoop(void* a) {
   Remote* r = a;
   while (r->run) {
-    struct pollfd f = {r->fd, POLLIN, 0};
+    struct pollfd f = {.fd = r->fd, .events = POLLIN};
     if (poll(&f, 1, 250) <= 0)
       continue;
     struct sockaddr_in s;
     socklen_t n = sizeof s;
-    int fd = accept(r->fd, (struct sockaddr*)&s, &n);
+    int fd = (int)accept(r->fd, (struct sockaddr*)&s, &n);
     if (fd < 0)
       continue;
     if (!remoteLocal(ntohl(s.sin_addr.s_addr)) || r->busy >= 24) {
-      close(fd);
+      sockClose(fd);
       continue;
     }
     RemoteConn* c = malloc(sizeof *c);
@@ -190,7 +225,7 @@ static void* remoteLoop(void* a) {
     pthread_attr_init(&at);
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&t, &at, remoteConn, c)) {
-      close(fd);
+      sockClose(fd);
       free(c);
       atomic_fetch_sub(&r->busy, 1);
     }
@@ -201,7 +236,7 @@ static void* remoteLoop(void* a) {
 static Remote* remoteNew(const char* page, RemoteCmd cmd, void* ctx) {
   Remote* r = calloc(1, sizeof *r);
   pthread_mutex_init(&r->mu, NULL);
-  signal(SIGPIPE, SIG_IGN);
+  sockInit();
   r->page = strdup(page);
   r->cmd = cmd;
   r->ctx = ctx;
@@ -210,7 +245,7 @@ static Remote* remoteNew(const char* page, RemoteCmd cmd, void* ctx) {
 }
 static void remoteSetToken(Remote* r, const char* t) {
   pthread_mutex_lock(&r->mu);
-  strncpy(r->token, t, 32);
+  snprintf(r->token, sizeof r->token, "%.32s", t);
   pthread_mutex_unlock(&r->mu);
 }
 static void remoteSetState(Remote* r, const char* s) {
@@ -244,10 +279,10 @@ static bool remoteStart(Remote* r, const char* ip) {
   if (inet_pton(AF_INET, ip, &a.sin_addr) != 1 || !remoteLocal(ntohl(a.sin_addr.s_addr)))
     return false;
   for (int port = 48618; port < 48624; port++) {
-    int fd = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+    int fd = (int)socket(AF_INET, SOCK_STREAM, 0), one = 1;
     if (fd < 0)
       return false;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    setsockopt(fd, SOL_SOCKET, SOCK_BIND_OPTION, (const char*)&one, sizeof one);
     a.sin_port = htons((uint16_t)port);
     if (bind(fd, (struct sockaddr*)&a, sizeof a) == 0 && listen(fd, 16) == 0) {
       r->fd = fd;
@@ -257,7 +292,7 @@ static bool remoteStart(Remote* r, const char* ip) {
         return true;
       r->run = false;
     }
-    close(fd);
+    sockClose(fd);
   }
   return false;
 }
@@ -266,7 +301,7 @@ static void remoteStop(Remote* r) {
     return;
   r->run = false;
   pthread_join(r->th, NULL);
-  close(r->fd);
+  sockClose(r->fd);
   r->fd = -1;
 }
 #endif

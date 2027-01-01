@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import math
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -22,6 +23,39 @@ TRACK = {
 }
 
 
+def waves_cover():
+    """Une autre pochette inventée : des vagues au petit matin."""
+    image = Image.new("RGB", (600, 600), "#ffe3b0")
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((190, 90, 410, 310), fill="#ff6b4a")
+    for i, color in enumerate(("#39c6b4", "#119da4", "#0c7489", "#13505b", "#082d38")):
+        line = [(x, 250 + i * 72 + 30 * math.sin(x / 62 + i * 1.3)) for x in range(0, 601, 4)]
+        draw.polygon([(0, 600), *line, (600, 600)], fill=color)
+    return to_jpeg(image)
+
+
+def tiles_cover():
+    """Et une troisième : des carreaux de ciment."""
+    image = Image.new("RGB", (600, 600), "#2340c9")
+    colors = ("#ff5436", "#f7b8d8", "#fff3dc", "#ff5436", "#8fb4ff")
+    for i in range(16):
+        x, y = i % 4 * 150, i // 4 * 150
+        corner = ((x, y), (x + 150, y), (x + 150, y + 150), (x, y + 150))[(i * 7 + i // 4) % 4]
+        box = (corner[0] - 150, corner[1] - 150, corner[0] + 150, corner[1] + 150)
+        tile = Image.new("RGB", (600, 600), "#2340c9")
+        pen = ImageDraw.Draw(tile)
+        pen.ellipse(box, fill=colors[i % 5])
+        pen.ellipse([v + 75 * s for v, s in zip(box, (1, 1, -1, -1))], fill=colors[(i + 2) % 5])
+        image.paste(tile.crop((x, y, x + 150, y + 150)), (x, y))
+    return to_jpeg(image)
+
+
+def to_jpeg(image):
+    data = io.BytesIO()
+    image.save(data, "JPEG", quality=92)
+    return data.getvalue()
+
+
 def cover_jpeg():
     """Dessine une pochette inventée."""
     size = 600
@@ -31,9 +65,7 @@ def cover_jpeg():
     for i in range(9):
         r, x, y = 520 - i * 56, 300 + i * 16, 420
         draw.ellipse((x - r, y - r, x + r, y + r), fill=colors[i % len(colors)])
-    data = io.BytesIO()
-    image.save(data, "JPEG", quality=92)
-    return data.getvalue()
+    return to_jpeg(image)
 
 
 def data_url(jpeg):

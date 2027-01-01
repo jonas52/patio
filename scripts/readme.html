@@ -10,21 +10,23 @@
     .window { border-radius: 18px; box-shadow: 0 50px 110px #0009, 0 0 0 1px #ffffff26; }
     .panel { left: 90px; width: 1420px; border-radius: 30px; box-shadow: 0 40px 80px #0006; }
     .phone { border-radius: 62px; border: 13px solid #0c0b0d; box-shadow: 0 50px 90px #000a, 0 0 0 2px #55525a; }
-    #hero { height: 1130px; background: #1d1147; }
-    #hero h1 { position: absolute; left: 90px; top: 62px; font: 250px/0.9 'Archivo Black', sans-serif; letter-spacing: -0.035em; }
-    #hero p { position: absolute; left: 850px; top: 104px; width: 660px; font-size: 56px; font-weight: 600; line-height: 1.12; }
+    #hero { height: 1100px; background: var(--sky); }
+    #hero i { left: 1180px; top: 760px; transform: translate(-50%, -50%) scale(var(--beat, 1)); }
+    #hero h1 { position: absolute; left: 82px; top: 50px; font: 250px/0.9 'Archivo Black', sans-serif; letter-spacing: -0.035em; }
+    #hero p { position: absolute; left: 850px; top: 96px; width: 660px; font-size: 56px; font-weight: 600; line-height: 1.12; }
     #speakers { height: 720px; background: #ffb52e; }
     #music { height: 560px; background: #6a1b7a; }
     #remote { height: 960px; background: #e0366f; }
   </style>
-  <section id="hero">
-    <i style="width: 1700px; height: 1700px; left: 420px; top: 240px; background: #e0366f"></i>
-    <i style="width: 1330px; height: 1330px; left: 640px; top: 460px; background: #ff9447"></i>
-    <i style="width: 960px; height: 960px; left: 860px; top: 680px; background: #ffd23f"></i>
+  <section id="hero" style="--sky: #1d1147">
+    <i style="width: 1900px; height: 1900px; background: var(--r1, #6a1b7a)"></i>
+    <i style="width: 1480px; height: 1480px; background: var(--r2, #e0366f)"></i>
+    <i style="width: 940px; height: 940px; background: var(--r3, #ff9447)"></i>
+    <i style="width: 640px; height: 640px; background: var(--r4, #ffd23f)"></i>
     <h1>Patio</h1>
     <p>La même musique sur toutes tes enceintes.</p>
-    <img class="window" src="mixer.png" style="left: 90px; top: 340px; width: 1130px" />
-    <img class="phone" src="phone-0.png" style="left: 1130px; top: 400px; width: 352px" />
+    <img class="window" id="heroMixer" src="mixer.png" style="left: 90px; top: 320px; width: 1130px" />
+    <img class="phone" id="heroPhone" src="phone-0.png" style="left: 1130px; top: 372px; width: 352px" />
   </section>
   <section id="speakers">
     <i style="width: 1200px; height: 1200px; left: -420px; top: 120px; background: #ff8433"></i>

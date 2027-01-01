@@ -9,15 +9,36 @@ const $ = (i) => document.getElementById(i),
     if (x != null) e.textContent = x;
     return e;
   };
+// La même interface sert sur Mac (WebKit) et sur PC (WebView2) : seuls quelques mots changent
+const WINDOWS = !!window.chrome?.webview;
 const post = (m) => {
-  window.webkit?.messageHandlers?.app?.postMessage(m);
+  if (WINDOWS) window.chrome.webview.postMessage(m);
+  else window.webkit?.messageHandlers?.app?.postMessage(m);
 };
+const local = (text) =>
+  WINDOWS
+    ? String(text)
+        .replace(/Réglages Système > Bluetooth/g, 'Paramètres > Bluetooth et appareils')
+        .replace(/\bMac\b/g, 'PC')
+        .replace(/\bCmd\b/g, 'Ctrl')
+    : text;
+const shortcut = (e) => (WINDOWS ? e.ctrlKey : e.metaKey);
+if (WINDOWS) {
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode())
+    if (walk.currentNode.parentNode.tagName !== 'SCRIPT')
+      walk.currentNode.data = local(walk.currentNode.data);
+  document.querySelectorAll('[title]').forEach((e) => (e.title = local(e.title)));
+  $('firewall').hidden = false;
+}
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
   curve = (v) => (v / 100) ** 2;
 let onAct = null,
   msg = { b: '', s: '' },
   spId = 0;
 const say = (b, s, bad, act, fn) => {
+  b = local(b);
+  if (s != null) s = local(s);
   onAct = fn || null;
   $('act').hidden = !act;
   $('act').textContent = act || '';
@@ -352,7 +373,9 @@ const decks = [0].map((d) => {
   tp0.append(tl, tp);
   pg.append(t0, bar, t1);
   tr.append(prev, play, next, pg);
-  const scripted = () => o.mode === 'live' && !!SCRIPTED[settings.decks[0].src];
+  // Sur PC, Windows donne le morceau et les commandes de n'importe quelle app
+  const scripted = (o.scripted = () =>
+    o.mode === 'live' && (!!SCRIPTED[settings.decks[0].src] || (WINDOWS && !!o.track?.title)));
   const toggle = () => {
     if (o.mode === 'file') post({ c: 'play', d, on: !o.playing });
     else if (scripted()) {
@@ -414,7 +437,7 @@ const decks = [0].map((d) => {
     if (o.mode === 'file') list.unshift(['cur', 'Fichier : ' + o.title]);
     for (const a of apps) if (!list.some((l) => l[0] === a.id)) list.push([a.id, a.name]);
     if (cur && cur !== '*' && !list.some((l) => l[0] === cur)) list.push([cur, cur]);
-    list.push(['*', 'Tout le son du Mac'], ['file', 'Charger un fichier…']);
+    list.push(['*', local('Tout le son du Mac')], ['file', 'Charger un fichier…']);
     sel.replaceChildren(
       ...list.map(([v, t]) => {
         const p = createEl('option', '', t);
@@ -525,7 +548,7 @@ const decks = [0].map((d) => {
     o.show();
   };
   o.noArt = () => {
-    ask.hidden = !!settings.net || !o.track?.title;
+    ask.hidden = WINDOWS || !!settings.net || !o.track?.title;
   };
   o.tick = (p, on, pk) => {
     const f = o.mode === 'file';
@@ -570,11 +593,11 @@ document.addEventListener(
     if (e.key === ' ') {
       e.preventDefault();
       decks[0].keys.toggle();
-    } else if (e.metaKey && e.key === 'ArrowRight') {
+    } else if (shortcut(e) && e.key === 'ArrowRight') {
       e.preventDefault();
       e.stopPropagation();
       decks[0].keys.skip('next');
-    } else if (e.metaKey && e.key === 'ArrowLeft') {
+    } else if (shortcut(e) && e.key === 'ArrowLeft') {
       e.preventDefault();
       e.stopPropagation();
       decks[0].keys.skip('prev');
@@ -1022,7 +1045,7 @@ $('act').onclick = () => {
 };
 $('undo').onclick = () => travel(past, future);
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey && e.key.toLowerCase() === 'z' && e.target.tagName !== 'INPUT') {
+  if (shortcut(e) && e.key.toLowerCase() === 'z' && e.target.tagName !== 'INPUT') {
     e.preventDefault();
     e.shiftKey ? travel(future, past) : travel(past, future);
   }
@@ -1041,10 +1064,10 @@ function push() {
     const o = decks[0],
       f = o.mode === 'file',
       k = o.track,
-      ctl = f || (o.mode === 'live' && !!SCRIPTED[settings.decks[0].src]),
+      ctl = f || o.scripted(),
       low = active().filter((x) => x.bat != null && x.bat <= 15);
     const d = {
-        title: f ? o.title : k?.title || (o.mode === 'live' ? 'Son du Mac' : ''),
+        title: f ? o.title : k?.title || (o.mode === 'live' ? local('Son du Mac') : ''),
         artist: f ? '' : k?.artist || '',
         playing: !!o.playing,
         ctl,
@@ -1075,6 +1098,7 @@ function push() {
         album: f ? '' : k?.album || '',
         pre: presetNames(),
         src: sources().map((x) => x.textContent),
+        pc: WINDOWS,
         cur: sources().findIndex((x) => x.value === o.sel.value),
         undo: past.length > 0,
         redo: future.length > 0,
@@ -1150,7 +1174,8 @@ function batteries() {
   } catch (e) {}
   speakers.forEach((o, u) => {
     const a = /^([0-9A-F]{2}[-:]){5}[0-9A-F]{2}/i.exec(u);
-    const p = (a && byA[hex(a[0])]) ?? (o.d.kind === 'bt' ? byN[low(o.d.name)] : null) ?? null;
+    const p =
+      batText.levels?.[u] ?? (a && byA[hex(a[0])]) ?? (o.d.kind === 'bt' ? byN[low(o.d.name)] : null) ?? null;
     o.battery(p);
     o.bat = p;
     if (p != null && p > 25) warned.delete(u);
@@ -1215,7 +1240,7 @@ const app = {
     }
     $('modal').hidden = !m.on;
     if (m.on) {
-      $('qr').src = m.qr;
+      $('qr').src = m.qr || qrCode(m.url);
       $('addr').value = m.url;
     }
   },

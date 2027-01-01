@@ -187,7 +187,15 @@ function clock() {
   $('pos').show((p / S.dur) * 1000);
   $('p1').textContent = mmss(S.dur);
 }
+// Le même texte sert pour un Mac et un PC
+function nameComputer() {
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode())
+    if (walk.currentNode.parentNode.tagName !== 'SCRIPT')
+      walk.currentNode.data = walk.currentNode.data.replace(/\bMac\b/g, 'PC');
+}
 function show(s) {
+  if (s.pc && !S) nameComputer();
   S = s;
   $('t').textContent = s.title || 'Aucune musique';
   $('a').textContent = [s.artist, s.album].filter(Boolean).join(' · ');
