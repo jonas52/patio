@@ -1,0 +1,64 @@
+name: Publier une version
+
+# Onglet Actions > Publier une version > Run workflow
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Numéro de version, par exemple 2.1.0
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  VERSION: ${{ inputs.version }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  # La version reste un brouillon invisible tant que les deux apps ne sont pas prêtes
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Format attendu : 2.1.0"; exit 1; }
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Patio $VERSION" --generate-notes
+
+  macos:
+    needs: draft
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Compiler pour Apple Silicon et Intel
+        run: |
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" src/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" src/Info.plist
+          bash install.sh --universal
+          lipo build/Patio.app/Contents/MacOS/Patio -verify_arch arm64 x86_64
+          codesign --verify --strict build/Patio.app
+      - name: Ajouter à la version
+        run: |
+          ditto -c -k --keepParent build/Patio.app Patio-macOS.zip
+          gh release upload "v$VERSION" Patio-macOS.zip --clobber
+
+  windows:
+    needs: draft
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash scripts/build-windows.sh "$VERSION"
+      - run: ./build/windows_test.exe
+      - run: ./build/Patio.exe --self-test
+      - name: Ajouter à la version
+        run: gh release upload "v$VERSION" build/Patio.exe --clobber
+
+  publish:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: gh release edit "v$VERSION" --draft=false --latest
