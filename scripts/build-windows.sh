@@ -23,10 +23,15 @@ if [ ! -f "$SDK/LICENSE.txt" ]; then
     "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$SDK_VERSION/microsoft.web.webview2.$SDK_VERSION.nupkg"
   echo "$SDK_SHA256  build/webview2.zip" | sha256sum -c - >/dev/null
   mkdir -p "$SDK"
-  unzip -qo build/webview2.zip "build/native/*" LICENSE.txt -d "$SDK"
+  if [ -n "${SYSTEMROOT:-}" ]; then
+    # Git Bash n'a pas unzip, mais le tar fourni avec Windows lit les fichiers zip
+    "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf build/webview2.zip -C "$SDK" build/native LICENSE.txt
+  else
+    unzip -qo build/webview2.zip "build/native/*" LICENSE.txt -d "$SDK"
+  fi
 fi
-# Le même fichier porte un autre nom dans MinGW, sensible à la casse sous Linux
-echo '#include <eventtoken.h>' > "$OUT/include/EventToken.h"
+# Sous Linux, la casse compte et MinGW écrit ce nom en minuscules
+[ -n "${SYSTEMROOT:-}" ] || echo '#include <eventtoken.h>' > "$OUT/include/EventToken.h"
 
 bash scripts/build-ui.sh "$OUT"
 cp assets/patio.ico assets/phone.png src/windows/patio.manifest src/windows/patio.rc "$OUT/"

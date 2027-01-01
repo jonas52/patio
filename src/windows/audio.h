@@ -6,6 +6,7 @@
 #include <audiopolicy.h>
 #include <endpointvolume.h>
 #define __strmif_h__  // inutile ici, et incompatible avec Media Foundation dans certains MinGW
+typedef struct _AMMediaType AM_MEDIA_TYPE;  // les MinGW récents la veulent quand même
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>

@@ -629,9 +629,21 @@ static IMMNotificationClient gNotify = {&gNotifyVtbl};
   static Name g##Name = {&g##Name##Vtbl};                                           \
   static HRESULT WINAPI Name##Run(Name* t, Arg1 a, Arg2 b)
 
+// Fin de --self-test : la cause d'un échec apparaît dans le journal de GitHub
+static void testEnd(UINT code, const char* text) {
+  DWORD n;
+  HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+  WriteFile(out, text, (DWORD)strlen(text), &n, NULL);
+  WriteFile(out, "\n", 1, &n, NULL);
+  ExitProcess(code);
+}
 static void fatal(const WCHAR* text) {
-  if (gTest)
-    ExitProcess(3);
+  if (gTest) {
+    char line[400];
+    char* s = toUtf8(text);
+    snprintf(line, sizeof line, "ECHEC %s (erreur Windows %lu)", s, GetLastError());
+    testEnd(3, line);
+  }
   MessageBoxW(gWin, text, L"Patio", MB_ICONERROR);
   PostQuitMessage(1);
 }
@@ -819,7 +831,9 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
         }
       } else if (a == TIMER_TEST) {
         shutdownAll();
-        ExitProcess(gTestState ? 0 : 2);
+        if (gTestState)
+          testEnd(0, "OK    interface chargée, état reçu");
+        testEnd(2, "ECHEC l'interface s'affiche mais n'envoie pas son état");
       }
       return 0;
     case WM_HOTKEY:
@@ -905,7 +919,8 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
 }
 static DWORD WINAPI testTimeout(void* arg) {
   Sleep(60000);
-  ExitProcess(1);
+  testEnd(1, "ECHEC l'interface n'a pas répondu en une minute");
+  return 0;
 }
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
   gTest = args && wcsstr(args, L"--self-test");  // vérifie que l'interface se charge, puis quitte
