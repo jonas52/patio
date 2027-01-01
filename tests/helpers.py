@@ -51,12 +51,12 @@ def saved_settings():
     return {
         "master": 62,
         "sp": {
-            "emberton": speaker(vol=90, delay=150, auto=150, low=3),
-            "jbl": speaker(vol=85, auto=0, high=2),
+            "salon": speaker(vol=90, delay=150, auto=150, low=3),
+            "cuisine": speaker(vol=85, auto=0, high=2),
             "mac": off,
             "virtuel": off,
         },
-        "presets": {"Terrasse": {"master": 50, "sp": {"emberton": {"vol": 70, "delay": 150}}}},
+        "presets": {"Terrasse": {"master": 50, "sp": {"salon": {"vol": 70, "delay": 150}}}},
         "decks": [{"vol": 85, "src": "com.apple.Music"}],
     }
 

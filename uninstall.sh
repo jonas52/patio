@@ -16,7 +16,7 @@ main() {
   pkill -x Patio 2>/dev/null; sleep 1
   tccutil reset All "$ID" >/dev/null 2>&1
   defaults delete "$ID" >/dev/null 2>&1
-  rm -rf "$DEST/Patio.app" \
+  rm -rf "$DEST/Patio.app" "$HOME/Applications/Patio.app" /Applications/Patio.app \
     "$HOME/Library/Preferences/$ID.plist" "$HOME/Library/Caches/$ID" "$HOME/Library/WebKit/$ID" \
     "$HOME/Library/HTTPStorages/$ID" "$HOME/Library/Saved Application State/$ID.savedState"
   echo "OK  App, réglages et autorisations supprimés"

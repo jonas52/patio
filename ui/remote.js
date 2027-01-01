@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Télécommande iPhone : lit GET state chaque seconde et envoie POST cmd.
+// Télécommande pour téléphone : lit GET state chaque seconde et envoie POST cmd.
 
 const $ = (i) => document.getElementById(i),
   createEl = (t, c, x) => {

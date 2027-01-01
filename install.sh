@@ -3,6 +3,7 @@
 # Compile Patio et l'installe dans ~/Applications.
 #   ./install.sh               compile, installe et ouvre l'app
 #   ./install.sh --build-only  compile seulement, dans build/
+#   ./install.sh --universal   compile pour Apple Silicon et Intel, dans build/
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -10,7 +11,13 @@ ID="local.patio"
 DEST="$HOME/Applications/Patio"
 APP="build/Patio.app"
 BUILD_ONLY=false
-[ "${1:-}" = "--build-only" ] && BUILD_ONLY=true
+ARCHS=(-arch "$(uname -m)")
+case "${1:-}" in
+  "") ;;
+  --build-only) BUILD_ONLY=true ;;
+  --universal) BUILD_ONLY=true; ARCHS=(-arch arm64 -arch x86_64) ;;
+  *) echo "Option inconnue : $1" >&2; exit 2 ;;
+esac
 
 fail() { echo "Erreur : $1" >&2; exit 1; }
 
@@ -34,9 +41,9 @@ echo "Compilation…"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp src/Info.plist "$APP/Contents/"
-cp assets/icon.icns assets/iphone.png "$APP/Contents/Resources/"
+cp assets/icon.icns assets/phone.png "$APP/Contents/Resources/"
 bash scripts/build-ui.sh "$APP/Contents/Resources"
-xcrun clang -O2 -fobjc-arc -mmacosx-version-min=14.4 -Wno-deprecated-declarations \
+xcrun clang "${ARCHS[@]}" -O2 -fobjc-arc -mmacosx-version-min=14.4 -Wno-deprecated-declarations \
   src/main.m -o "$APP/Contents/MacOS/Patio" \
   -framework Cocoa -framework WebKit -framework CoreAudio -framework CoreImage \
   -framework AudioToolbox -framework AVFoundation -framework UniformTypeIdentifiers

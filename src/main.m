@@ -966,7 +966,7 @@ static NSString *dataURL(NSData *d) {
   });
 }
 
-// --- Commandes venues de la barre de menus, des touches de volume ou de l'iPhone
+// --- Commandes venues de la barre de menus, des touches de volume ou du téléphone
 - (void)command:(NSString *)what value:(double)v index:(int)i {
   [self send:@"cmd" with:@{@"do" : what, @"v" : @(clean(v)), @"i" : @(i)}];
 }
@@ -1140,7 +1140,7 @@ static NSString *dataURL(NSData *d) {
   _kVol = 0;
 }
 
-// --- Télécommande iPhone
+// --- Télécommande
 static void remoteCommand(void *ctx, const char *what, double v, int i) {
   App *a = (__bridge App *)ctx;
   NSString *w = [NSString stringWithUTF8String:what];
@@ -1198,7 +1198,7 @@ static NSString *qrCode(NSString *text) {
   NSString *ip = _rem->run ? _remIP : wifiAddress();
   if (!ip || !remoteStart(_rem, ip.UTF8String)) {
     [self send:@"remote"
-          with:@{@"on" : @NO, @"why" : @"Connecte le Mac au même Wi-Fi que ton iPhone, puis réessaie."}];
+          with:@{@"on" : @NO, @"why" : @"Connecte le Mac au même Wi-Fi que ton téléphone, puis réessaie."}];
     return;
   }
   _remIP = ip;
@@ -1354,7 +1354,7 @@ static NSString *qrCode(NSString *text) {
                                             encoding:NSUTF8StringEncoding
                                                error:nil];
   _rem = remoteNew(page.length ? page.UTF8String : "", remoteCommand, (__bridge void *)self);
-  _icon = [NSData dataWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"iphone" withExtension:@"png"]];
+  _icon = [NSData dataWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"phone" withExtension:@"png"]];
   _rem->icon = _icon.bytes;
   _rem->iconLen = _icon.length;
   [self buildMenuBar];

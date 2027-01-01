@@ -5,12 +5,17 @@ from helpers import Mixer, cover_jpeg, saved_settings
 
 
 @pytest.fixture(scope="session")
-def browser():
-    # WebKit est le moteur qu'utilise l'app sur macOS
+def playwright():
     with sync_playwright() as p:
-        browser = p.webkit.launch()
-        yield browser
-        browser.close()
+        yield p
+
+
+@pytest.fixture(scope="session")
+def browser(playwright):
+    # WebKit est le moteur qu'utilise l'app sur macOS
+    browser = playwright.webkit.launch()
+    yield browser
+    browser.close()
 
 
 @pytest.fixture(scope="session")

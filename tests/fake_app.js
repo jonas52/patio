@@ -3,9 +3,9 @@ window.sent = [];
 window.fake = {
   state: null,
   outputs: [
-    { uid: 'emberton', name: 'EMBERTON III', kind: 'bt', on: 0 },
+    { uid: 'salon', name: 'Salon', kind: 'bt', on: 0 },
     { uid: 'mac', name: 'Haut-parleurs MacBook Pro', kind: 'interne', on: 0 },
-    { uid: 'jbl', name: 'JBL Flip 7', kind: 'bt', on: 0 },
+    { uid: 'cuisine', name: 'Cuisine', kind: 'bt', on: 0 },
     { uid: 'virtuel', name: 'Sortie virtuelle', kind: 'virtuel', on: 0 },
   ],
   sync: { bad: -1, lag: [150, 312], level: [0.6, 0.3] },

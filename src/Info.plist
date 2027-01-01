@@ -29,7 +29,7 @@
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Pour afficher le titre et la pochette du morceau en cours, et passer au suivant.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Uniquement pour la télécommande iPhone, si tu l'actives.</string>
+	<string>Uniquement pour la télécommande, si tu l'actives.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Uniquement pendant la synchro automatique, pour mesurer le retard de chaque enceinte. Rien n'est enregistré.</string>
 </dict>

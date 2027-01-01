@@ -4,10 +4,10 @@ CFLAGS = -std=gnu11 -O2 -Wall -Wno-unused-function
 .PHONY: app install ui test test-engine test-ui screenshots format clean
 
 app:
-	./install.sh --build-only
+	bash install.sh --build-only
 
 install:
-	./install.sh
+	bash install.sh
 
 ui:
 	bash scripts/build-ui.sh build/ui

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr">
+  <meta charset="utf-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+    body { font-family: 'Inter Display', 'Helvetica Neue', sans-serif; color: #fff8ea; }
+    section { position: relative; width: 1600px; overflow: hidden; }
+    i { position: absolute; border-radius: 50%; }
+    img { position: absolute; display: block; }
+    .window { border-radius: 18px; box-shadow: 0 50px 110px #0009, 0 0 0 1px #ffffff26; }
+    .panel { left: 90px; width: 1420px; border-radius: 30px; box-shadow: 0 40px 80px #0006; }
+    .phone { border-radius: 62px; border: 13px solid #0c0b0d; box-shadow: 0 50px 90px #000a, 0 0 0 2px #55525a; }
+    #hero { height: 1130px; background: #1d1147; }
+    #hero h1 { position: absolute; left: 90px; top: 62px; font: 250px/0.9 'Archivo Black', sans-serif; letter-spacing: -0.035em; }
+    #hero p { position: absolute; left: 850px; top: 104px; width: 660px; font-size: 56px; font-weight: 600; line-height: 1.12; }
+    #speakers { height: 720px; background: #ffb52e; }
+    #music { height: 560px; background: #6a1b7a; }
+    #remote { height: 960px; background: #e0366f; }
+  </style>
+  <section id="hero">
+    <i style="width: 1700px; height: 1700px; left: 420px; top: 240px; background: #e0366f"></i>
+    <i style="width: 1330px; height: 1330px; left: 640px; top: 460px; background: #ff9447"></i>
+    <i style="width: 960px; height: 960px; left: 860px; top: 680px; background: #ffd23f"></i>
+    <h1>Patio</h1>
+    <p>La même musique sur toutes tes enceintes.</p>
+    <img class="window" src="mixer.png" style="left: 90px; top: 340px; width: 1130px" />
+    <img class="phone" src="phone-0.png" style="left: 1130px; top: 400px; width: 352px" />
+  </section>
+  <section id="speakers">
+    <i style="width: 1200px; height: 1200px; left: -420px; top: 120px; background: #ff8433"></i>
+    <img class="panel" src="speakers.png" style="top: 84px" />
+  </section>
+  <section id="music">
+    <i style="width: 1100px; height: 1100px; left: 900px; top: -240px; background: #e0366f"></i>
+    <i style="width: 640px; height: 640px; left: 1130px; top: -10px; background: #ff9447"></i>
+    <img class="panel" src="music.png" style="top: 88px" />
+  </section>
+  <section id="remote">
+    <i style="width: 1500px; height: 1500px; left: 50px; top: 230px; background: #1d1147"></i>
+    <img class="phone" src="phone-0.png" style="left: 130px; top: 90px; width: 400px" />
+    <img class="phone" src="phone-1.png" style="left: 600px; top: 90px; width: 400px" />
+    <img class="phone" src="phone-2.png" style="left: 1070px; top: 90px; width: 400px" />
+  </section>
+</html>

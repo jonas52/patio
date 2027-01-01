@@ -14,7 +14,7 @@ class Server:
     """Le vrai serveur de la télécommande, lancé hors de l'app."""
 
     def __init__(self, cover_path):
-        args = [ROOT / "build/remote_server", ROOT / "build/ui/remote.html", cover_path, ROOT / "assets/iphone.png"]
+        args = [ROOT / "build/remote_server", ROOT / "build/ui/remote.html", cover_path, ROOT / "assets/phone.png"]
         self.process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.port = int(self.process.stdout.readline().split()[1])
         self.commands = []
@@ -72,11 +72,12 @@ class Link:
             self.mixer.page.wait_for_timeout(120)
 
 
-@pytest.fixture
-def phone(browser, mixer, server, cover):
+@pytest.fixture(params=["webkit", "chromium"], ids=["iphone", "android"])
+def phone(request, playwright, mixer, server, cover):
     mixer.play_demo(cover)
     link = Link(mixer, server)
     link.run()
+    browser = getattr(playwright, request.param).launch()
     context = browser.new_context(
         viewport={"width": 393, "height": 780}, device_scale_factor=2, has_touch=True, is_mobile=True
     )
@@ -85,7 +86,7 @@ def phone(browser, mixer, server, cover):
     page.wait_for_timeout(1200)
     page.sync = link.run
     yield page
-    context.close()
+    browser.close()
 
 
 @pytest.mark.parametrize(
@@ -156,17 +157,17 @@ def test_phone_controls_the_mixer(phone, mixer):
     card.get_by_role("button", name="Un ms de plus").tap()
     card.get_by_role("button", name="Gauche").tap()
     phone.sync()
-    emberton = mixer.settings("emberton")
-    assert (emberton["low"], emberton["delay"], emberton["ch"]) == (-4.5, 141, 1)
+    salon = mixer.settings("salon")
+    assert (salon["low"], salon["delay"], salon["ch"]) == (-4.5, 141, 1)
 
     phone.get_by_role("tab", name="Ambiances").tap()
     phone.get_by_role("button", name="Terrasse").tap()
     phone.sync()
-    assert mixer.settings("emberton")["vol"] == 70
+    assert mixer.settings("salon")["vol"] == 70
 
 
 def test_speaker_name_is_never_html(phone, mixer):
-    mixer.js("speakers.get('jbl').d.name = '<img src=x onerror=alert(1)>'; push()")
+    mixer.js("speakers.get('cuisine').d.name = '<img src=x onerror=alert(1)>'; push()")
     phone.sync()
     phone.wait_for_timeout(1300)
     phone.get_by_role("tab", name="Enceintes").tap()

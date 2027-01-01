@@ -198,6 +198,14 @@ input::-webkit-slider-thumb {
   background: radial-gradient(circle at 40% 30%, #fffaf0, #b5aea2);
   box-shadow: 0 4px 10px #000a;
 }
+input::-moz-range-thumb {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 30%, #fffaf0, #b5aea2);
+  box-shadow: 0 4px 10px #000a;
+}
 /* enceintes */
 #sp {
   display: grid;
