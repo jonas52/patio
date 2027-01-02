@@ -43,4 +43,5 @@ jobs:
       - run: bash scripts/build-windows.sh
       - run: ./build/windows_test.exe
       - name: Ouvrir l'app et vérifier que l'interface répond
+        if: ${{ !cancelled() }}
         run: ./build/Patio.exe --self-test

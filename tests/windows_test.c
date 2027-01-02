@@ -99,9 +99,21 @@ static void testOutputs(void) {
   pthread_mutex_unlock(&gEngine->mu);
   bool ok = true;
   for (int i = 0; i < 2; i++) {
-    ok = ok && SUCCEEDED(outStart(gOuts[i]));
+    HRESULT h = outStart(gOuts[i]);
+    if (FAILED(h))
+      printf("      %s : code %08lx\n", gOuts[i]->name, (unsigned long)h);
+    ok = ok && SUCCEEDED(h);
     if (gOuts[i]->sp)
       gOuts[i]->sp->gain = i ? .25f : 1;
+  }
+  // Les deux sorties de la carte virtuelle de GitHub sont le même appareil, qui n'en ouvre qu'une
+  if (!ok && gOuts[0]->sp && IsEqualGUID(&gOuts[0]->container, &gOuts[1]->container)) {
+    puts("----- deux sorties d'un même appareil, lecture testée sur une seule");
+    Sleep(4000);
+    printf("      niveau %.3f, coupures %u\n", gOuts[0]->sp->peak, gOuts[0]->sp->st->cuts);
+    check(gOuts[0]->sp->peak > .3 && gOuts[0]->sp->st->cuts == 0, "une sortie joue sans coupure");
+    outStop(gOuts[0]);
+    return;
   }
   check(ok, "deux sorties ouvertes");
   puts("LECTURE");
@@ -173,6 +185,7 @@ static void playTone(void) {
   Output* o = outById(def);
   if (!o || FAILED(outStart(o)))
     ExitProcess(9);
+  o->sp->gain = 1;
   int64_t n = SR * 60;
   int16_t* pcm = malloc((size_t)n * 4);
   for (int64_t i = 0; i < n; i++)
@@ -187,22 +200,36 @@ static void playTone(void) {
   Sleep(50000);
   ExitProcess(0);
 }
-static HANDLE toneStart(DWORD* pid) {
+static HANDLE runSelf(const WCHAR* arg, DWORD* pid) {
   WCHAR exe[MAX_PATH], cmd[MAX_PATH + 20];
   STARTUPINFOW si = {.cb = sizeof si};
   PROCESS_INFORMATION pi = {0};
   GetModuleFileNameW(NULL, exe, MAX_PATH);
-  wsprintfW(cmd, L"\"%s\" --note", exe);
+  wsprintfW(cmd, L"\"%s\" %s", exe, arg);
   if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
     return NULL;
   CloseHandle(pi.hThread);
   *pid = pi.dwProcessId;
-  Sleep(4000);
   return pi.hProcess;
 }
+static HANDLE toneStart(DWORD* pid) {
+  HANDLE h = runSelf(L"--note", pid);
+  Sleep(4000);
+  return h;
+}
+GUID_(IidMeter, 0xC02216F6, 0x8C67, 0x4B5B, 0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64);
+// Certains MinGW ne déclarent pas IAudioMeterInformation en C
+typedef struct Meter {
+  struct {
+    HRESULT(WINAPI* QueryInterface)(struct Meter*, REFIID, void**);
+    ULONG(WINAPI* AddRef)(struct Meter*);
+    ULONG(WINAPI* Release)(struct Meter*);
+    HRESULT(WINAPI* GetPeakValue)(struct Meter*, float*);
+  }* lpVtbl;
+} Meter;
 typedef struct {
   DWORD pid;
-  float vol;
+  float vol, peak;
 } VolumeOf;
 static void readVolume(void* ctx, DWORD pid, AudioSessionState state, IAudioSessionControl2* c) {
   VolumeOf* q = ctx;
@@ -210,9 +237,18 @@ static void readVolume(void* ctx, DWORD pid, AudioSessionState state, IAudioSess
   if (pid == q->pid && SUCCEEDED(IAudioSessionControl2_QueryInterface(c, &IidSimpleVolume, (void**)&v)))
     ISimpleAudioVolume_GetMasterVolume(v, &q->vol);
   RELEASE(v);
+  Meter* m = NULL;
+  if (pid == q->pid && SUCCEEDED(IAudioSessionControl2_QueryInterface(c, &IidMeter, (void**)&m)))
+    m->lpVtbl->GetPeakValue(m, &q->peak);
+  RELEASE(m);
+}
+static float peakOf(DWORD pid) {
+  VolumeOf q = {pid, -1, 0};
+  eachSession(readVolume, &q);
+  return q.peak;
 }
 static float volumeOf(DWORD pid) {
-  VolumeOf q = {pid, -1};
+  VolumeOf q = {pid, -1, 0};
   eachSession(readVolume, &q);
   return q.vol;
 }
@@ -230,6 +266,47 @@ static double heardTone(Stream* st, double* noise) {
   double tone = hypot(a, b);
   *noise = sqrt(fmax(0, all - tone * tone / 2)) / fmax(1e-9, tone);
   return tone;
+}
+// Si la capture reste muette, essaie d'autres réglages pour savoir lequel Windows accepte
+static void tryCapture(DWORD pid, bool pcm16, DWORD flags) {
+  HRESULT h;
+  IAudioClient* c = tapOpen(pid, false, &h);
+  IAudioCaptureClient* cap = NULL;
+  HANDLE ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+  WAVEFORMATEXTENSIBLE f = floatFormat(SR, 2);
+  WAVEFORMATEX i16 = {WAVE_FORMAT_PCM, 2, 44100, 44100 * 4, 4, 16, 0};
+  float peak = 0;
+  int packets = 0, silent = 0;
+  if (SUCCEEDED(h))
+    h = IAudioClient_Initialize(c, AUDCLNT_SHAREMODE_SHARED, flags, 2000000, 0, pcm16 ? &i16 : &f.Format,
+                                NULL);
+  if (SUCCEEDED(h) && (flags & AUDCLNT_STREAMFLAGS_EVENTCALLBACK))
+    h = IAudioClient_SetEventHandle(c, ev);
+  if (SUCCEEDED(h))
+    h = IAudioClient_GetService(c, &IidCaptureClient, (void**)&cap);
+  if (SUCCEEDED(h))
+    h = IAudioClient_Start(c);
+  for (int k = 0; SUCCEEDED(h) && k < 150; k++) {
+    Sleep(10);
+    UINT32 n = 0;
+    BYTE* p = NULL;
+    DWORD fl = 0;
+    while (SUCCEEDED(IAudioCaptureClient_GetNextPacketSize(cap, &n)) && n &&
+           SUCCEEDED(IAudioCaptureClient_GetBuffer(cap, &p, &n, &fl, NULL, NULL))) {
+      packets++;
+      silent += !!(fl & AUDCLNT_BUFFERFLAGS_SILENT);
+      for (UINT32 i = 0; i < n * 2; i++)
+        peak = fmaxf(peak, pcm16 ? fabsf(((int16_t*)p)[i] / 32768.f) : fabsf(((float*)p)[i]));
+      IAudioCaptureClient_ReleaseBuffer(cap, n);
+    }
+  }
+  printf("      essai %s, options %08lx : code %08lx, %d paquets dont %d muets, niveau %.4f\n",
+         pcm16 ? "16 bits" : "flottant", (unsigned long)flags, (unsigned long)h, packets, silent, peak);
+  if (c)
+    IAudioClient_Stop(c);
+  RELEASE(cap);
+  RELEASE(c);
+  CloseHandle(ev);
 }
 static void testCapture(void) {
   static Tap tap;
@@ -253,7 +330,19 @@ static void testCapture(void) {
   }
   double noise, l0 = heardTone(tap.deck->live, &noise);
   printf("      capte : niveau %.4f, bruit %.4f, volume %.4f\n", l0, noise, volumeOf(pid));
+  float played = peakOf(pid);
+  printf("      la note sort a %.4f, %llu echantillons captes\n", played,
+         (unsigned long long)tap.deck->live->w);
+  check(played > .05f, "la note d'essai est bien jouée");
   check(tap.heard && l0 > .05, "musique d'une autre app captée");
+  if (l0 < .05) {
+    DWORD base = AUDCLNT_STREAMFLAGS_LOOPBACK;
+    tryCapture(pid, false, base | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | CONVERT);
+    tryCapture(pid, false, base | AUDCLNT_STREAMFLAGS_EVENTCALLBACK);
+    tryCapture(pid, true, base | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | CONVERT);
+    tryCapture(pid, true, base | AUDCLNT_STREAMFLAGS_EVENTCALLBACK);
+    tryCapture(pid, true, base);
+  }
   check(duckOn(pid, false), "app baissée");
   tap.duck = 1;
   Sleep(2000);
@@ -272,6 +361,17 @@ static void testCapture(void) {
   check(volumeOf(pid) > .99f, "volume rendu à l'app");
   check(fabs(l2 / l0 - 1) < .1, "même niveau après");
   check(GetFileAttributesW(gDuckFile) == INVALID_FILE_ATTRIBUTES, "rien ne reste noté");
+
+  // « Tout le son de l'ordinateur » : tout sauf un programme, ici un qui dort
+  DWORD other = 0;
+  HANDLE sleeper = runSelf(L"--dort", &other);
+  strcpy(tap.app, "*");
+  tapStart(&tap, other);
+  Sleep(2500);
+  double l3 = heardTone(tap.deck->live, &noise);
+  printf("      tout le son : niveau %.4f, code %08lx\n", l3, (unsigned long)tap.result);
+  check(tap.heard && fabs(l3 / l0 - 1) < .1, "tout le son de l'ordinateur capté");
+  TerminateProcess(sleeper, 0);
 
   duckOn(pid, false);
   TerminateProcess(child, 0);
@@ -313,6 +413,10 @@ static void writeWav(WCHAR* path) {
 
 int wmain(int argc, WCHAR** argv) {
   initSinc();
+  if (argc > 1 && !wcscmp(argv[1], L"--dort")) {
+    Sleep(60000);
+    return 0;
+  }
   if (argc > 1 && !wcscmp(argv[1], L"--note")) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     CoCreateInstance(&ClsEnumerator, NULL, CLSCTX_ALL, &IidEnumerator, (void**)&gEnum);
