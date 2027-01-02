@@ -256,31 +256,45 @@ static float volumeOf(DWORD pid) {
 static double heardTone(Stream* st, double* noise) {
   uint64_t w = st->w;
   int n = SR / 2;
-  double a = 0, b = 0, all = 0;
+  double a = 0, b = 0;
   for (int i = 0; i < n; i++) {
     double x = st->l[(w - (uint64_t)n + (uint64_t)i) & RMASK], t = 2 * M_PI * 440 * i / SR;
     a += x * sin(t) * 2 / n;
     b += x * cos(t) * 2 / n;
-    all += x * x / n;
   }
-  double tone = hypot(a, b);
-  *noise = sqrt(fmax(0, all - tone * tone / 2)) / fmax(1e-9, tone);
+  double tone = hypot(a, b), rest = 0;
+  // Une note pure vérifie x[i-1] + x[i+1] = c x[i], quelle que soit sa fréquence : le reste est du bruit
+  for (int s = 0; s + 482 <= n; s += 480) {
+    double up = 0, down = 1e-30;
+#define AT(i) ((double)st->l[(w - (uint64_t)n + (uint64_t)(s + (i))) & RMASK])
+    for (int i = 1; i <= 480; i++) {
+      up += (AT(i - 1) + AT(i + 1)) * AT(i);
+      down += AT(i) * AT(i);
+    }
+    double c = up / down;
+    for (int i = 1; i <= 480; i++) {
+      double e = AT(i - 1) + AT(i + 1) - c * AT(i);
+      rest += e * e / (2 + c * c);
+    }
+#undef AT
+  }
+  *noise = sqrt(rest / n) / fmax(1e-9, tone);
   return tone;
 }
-// Si la capture reste muette, essaie d'autres réglages pour savoir lequel Windows accepte
+// Compare les façons de demander le son, app baissée : pour choisir sur des mesures
 static void tryCapture(DWORD pid, bool pcm16, DWORD flags) {
   HRESULT h;
   IAudioClient* c = tapOpen(pid, false, &h);
   IAudioCaptureClient* cap = NULL;
-  HANDLE ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+  Stream* st = streamNew(.12, SR);
   WAVEFORMATEXTENSIBLE f = floatFormat(SR, 2);
-  WAVEFORMATEX i16 = {WAVE_FORMAT_PCM, 2, 44100, 44100 * 4, 4, 16, 0};
-  float peak = 0;
-  int packets = 0, silent = 0;
+  WAVEFORMATEX i16 = {WAVE_FORMAT_PCM, 2, SR, SR * 4, 4, 16, 0};
+  HANDLE ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+  flags |= AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
   if (SUCCEEDED(h))
-    h = IAudioClient_Initialize(c, AUDCLNT_SHAREMODE_SHARED, flags, 2000000, 0, pcm16 ? &i16 : &f.Format,
+    h = IAudioClient_Initialize(c, AUDCLNT_SHAREMODE_SHARED, flags, 400000, 0, pcm16 ? &i16 : &f.Format,
                                 NULL);
-  if (SUCCEEDED(h) && (flags & AUDCLNT_STREAMFLAGS_EVENTCALLBACK))
+  if (SUCCEEDED(h))
     h = IAudioClient_SetEventHandle(c, ev);
   if (SUCCEEDED(h))
     h = IAudioClient_GetService(c, &IidCaptureClient, (void**)&cap);
@@ -293,20 +307,41 @@ static void tryCapture(DWORD pid, bool pcm16, DWORD flags) {
     DWORD fl = 0;
     while (SUCCEEDED(IAudioCaptureClient_GetNextPacketSize(cap, &n)) && n &&
            SUCCEEDED(IAudioCaptureClient_GetBuffer(cap, &p, &n, &fl, NULL, NULL))) {
-      packets++;
-      silent += !!(fl & AUDCLNT_BUFFERFLAGS_SILENT);
-      for (UINT32 i = 0; i < n * 2; i++)
-        peak = fmaxf(peak, pcm16 ? fabsf(((int16_t*)p)[i] / 32768.f) : fabsf(((float*)p)[i]));
+      for (UINT32 i = 0; i < n; i++) {
+        float x[2] = {0};
+        for (int q = 0; q < 2 && !(fl & AUDCLNT_BUFFERFLAGS_SILENT); q++)
+          x[q] = pcm16 ? ((int16_t*)p)[i * 2 + (UINT32)q] / 32768.f : ((float*)p)[i * 2 + (UINT32)q];
+        streamPush(st, x, x + 1, 2, 1);
+      }
       IAudioCaptureClient_ReleaseBuffer(cap, n);
     }
   }
-  printf("      essai %s, options %08lx : code %08lx, %d paquets dont %d muets, niveau %.4f\n",
-         pcm16 ? "16 bits" : "flottant", (unsigned long)flags, (unsigned long)h, packets, silent, peak);
+  double noise, tone = heardTone(st, &noise);
+  printf("      essai %-8s conversion %d : code %08lx, niveau %.5f, bruit %.5f\n",
+         pcm16 ? "16 bits" : "flottant", !!(flags & CONVERT), (unsigned long)h, tone, noise);
   if (c)
     IAudioClient_Stop(c);
   RELEASE(cap);
   RELEASE(c);
   CloseHandle(ev);
+  free(st);
+}
+// La mesure elle-même : une note propre, puis la même passée en 16 bits à bas volume
+static void testNoise(void) {
+  Stream* st = streamNew(.12, SR);
+  double noise[2];
+  for (int k = 0; k < 2; k++) {
+    for (int i = 0; i < SR; i++) {
+      float x = .366f * (float)sin(2 * M_PI * 440.09 * i / SR);
+      if (k)
+        x = roundf(x * .003f * 32768) / 32768 / .003f;
+      streamPush(st, &x, &x, 1, 1);
+    }
+    heardTone(st, &noise[k]);
+  }
+  printf("      bruit mesure : %.5f propre, %.5f en 16 bits\n", noise[0], noise[1]);
+  check(noise[0] < .0005 && noise[1] > .005 && noise[1] < .01, "mesure du bruit fiable");
+  free(st);
 }
 static void testCapture(void) {
   static Tap tap;
@@ -335,22 +370,16 @@ static void testCapture(void) {
          (unsigned long long)tap.deck->live->w);
   check(played > .05f, "la note d'essai est bien jouée");
   check(tap.heard && l0 > .05, "musique d'une autre app captée");
-  if (l0 < .05) {
-    DWORD base = AUDCLNT_STREAMFLAGS_LOOPBACK;
-    tryCapture(pid, false, base | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | CONVERT);
-    tryCapture(pid, false, base | AUDCLNT_STREAMFLAGS_EVENTCALLBACK);
-    tryCapture(pid, true, base | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | CONVERT);
-    tryCapture(pid, true, base | AUDCLNT_STREAMFLAGS_EVENTCALLBACK);
-    tryCapture(pid, true, base);
-  }
   check(duckOn(pid, false), "app baissée");
   tap.duck = 1;
   Sleep(2000);
   double l1 = heardTone(tap.deck->live, &noise);
   printf("      baissee : niveau %.4f, bruit %.5f, volume %.4f\n", l1, noise, volumeOf(pid));
-  check(volumeOf(pid) > 0 && volumeOf(pid) < .01, "original presque muet");
+  check(volumeOf(pid) > 0 && volumeOf(pid) < .02, "original presque muet");
   check(fabs(l1 / l0 - 1) < .1, "même niveau dans les enceintes");
-  check(noise < .01, "son intact malgré la compensation");
+  for (int k = 0; k < 4; k++)
+    tryCapture(pid, k & 1, k & 2 ? CONVERT : 0);
+  check(noise < .006, "son intact malgré la compensation");
   check(!duckOn(pid, false), "aucun réglage répété inutilement");
   check(GetFileAttributesW(gDuckFile) != INVALID_FILE_ATTRIBUTES, "volume noté en cas de plantage");
   duckOff();
@@ -446,6 +475,7 @@ int wmain(int argc, WCHAR** argv) {
   }
   check(!fileDecode(L"absent.mp3", &(int64_t){0}), "fichier absent refusé");
   testDuck();
+  testNoise();
   testOutputs();
   testCapture();
   puts(fails ? "Des tests ont échoué" : "Tous les tests passent");

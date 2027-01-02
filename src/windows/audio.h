@@ -768,13 +768,22 @@ static DWORD WINAPI tapThread(void* arg) {
   HRESULT h;
   bool all = !strcmp(t->app, "*");
   HANDLE ev = CreateEventW(NULL, FALSE, FALSE, NULL);
-  IAudioClient* c = tapOpen(t->pid, all, &h);
+  IAudioClient* c = NULL;
   IAudioCaptureClient* cap = NULL;
   WAVEFORMATEXTENSIBLE f = floatFormat(SR, 2);
-  if (SUCCEEDED(h))
-    h = IAudioClient_Initialize(c, AUDCLNT_SHAREMODE_SHARED,
-                                AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | CONVERT,
-                                400000, 0, &f.Format, NULL);
+  // D'abord sans conversion : avec elle, Windows passe par du 16 bits, et le son compensé souffle
+  for (int k = 0; k < 2; k++) {
+    c = tapOpen(t->pid, all, &h);
+    if (SUCCEEDED(h))
+      h = IAudioClient_Initialize(
+          c, AUDCLNT_SHAREMODE_SHARED,
+          AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | (k ? CONVERT : 0), 400000, 0,
+          &f.Format, NULL);
+    if (SUCCEEDED(h) || k)
+      break;
+    RELEASE(c);
+    c = NULL;
+  }
   if (SUCCEEDED(h))
     h = IAudioClient_SetEventHandle(c, ev);
   if (SUCCEEDED(h))

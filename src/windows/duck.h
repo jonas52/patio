@@ -7,7 +7,7 @@
 #include <math.h>
 #include <stdbool.h>
 
-#define DUCK 0.003f  // environ -50 dB
+#define DUCK 0.01f  // -40 dB : plus bas, la compensation ferait entendre du souffle
 
 typedef struct {
   float gain, loud, full;
