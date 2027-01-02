@@ -119,6 +119,6 @@ def record(svg, period, fps=20):
 
 if __name__ == "__main__":
     IMAGES.mkdir(parents=True, exist_ok=True)
-    button("mac.svg", "Pour Mac", "macOS 14.4 ou plus récent", ("#1d1147", "#e0366f", "#ffd23f"), "#fff8ea")
-    button("windows.svg", "Pour Windows", "Windows 10 (2004) ou 11", ("#0b4f5c", "#39c6b4", "#ffe3b0"), "#fff8ea")
+    button("mac.svg", "Pour macOS", "Version 14.4 ou plus récente", ("#1d1147", "#e0366f", "#ffd23f"), "#fff8ea")
+    button("windows.svg", "Pour Windows", "App portable, Windows 10 et 11", ("#0b4f5c", "#39c6b4", "#ffe3b0"), "#fff8ea")
     diagram()

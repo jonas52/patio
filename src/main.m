@@ -673,7 +673,7 @@ static void syncStep(void *ctx, int i) {
     [self send:@"synced"
           with:@{
             @"error" : mic ? @"Une enceinte n'est plus active. Réessaie."
-                           : @"Je ne trouve pas le micro du Mac. Règle les décalages à la main."
+                           : @"Je ne trouve pas le micro de l'ordinateur. Règle les décalages à la main."
           }];
     return;
   }
@@ -693,7 +693,7 @@ static void syncStep(void *ctx, int i) {
     free(m);
     [self
         send:@"synced"
-        with:@{@"error" : [NSString stringWithFormat:@"Le micro du Mac ne démarre pas (code %d).", (int)e]}];
+        with:@{@"error" : [NSString stringWithFormat:@"Le micro de l'ordinateur ne démarre pas (code %d).", (int)e]}];
     return;
   }
   _syncing = YES;
@@ -1053,7 +1053,7 @@ static NSString *dataURL(NSData *d) {
   remoteSetState(_rem, s(@"json").UTF8String);
 }
 
-// --- Touches de volume : elles règlent les haut-parleurs du Mac, et la table suit ce volume
+// --- Touches de volume : elles règlent les haut-parleurs de l'ordinateur, et la table suit ce volume
 - (void)keysOn:(double)v {
   if (_kDev)
     return;
@@ -1069,7 +1069,7 @@ static NSString *dataURL(NSData *d) {
     [self send:@"keys"
           with:@{
             @"on" : @NO,
-            @"why" : @"Je ne peux pas régler les haut-parleurs du Mac. Utilise le volume de la table."
+            @"why" : @"Je ne peux pas régler les haut-parleurs de l'ordinateur. Utilise le volume de la table."
           }];
     return;
   }
@@ -1198,7 +1198,7 @@ static NSString *qrCode(NSString *text) {
   NSString *ip = _rem->run ? _remIP : wifiAddress();
   if (!ip || !remoteStart(_rem, ip.UTF8String)) {
     [self send:@"remote"
-          with:@{@"on" : @NO, @"why" : @"Connecte le Mac au même Wi-Fi que ton téléphone, puis réessaie."}];
+          with:@{@"on" : @NO, @"why" : @"Connecte l'ordinateur au même Wi-Fi que ton téléphone, puis réessaie."}];
     return;
   }
   _remIP = ip;

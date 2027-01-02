@@ -16,16 +16,38 @@
     </div>
     <div class="veil"></div>
     <div class="desk">
-      <div class="lcd" id="lcd" role="status">
-        <div>
-          <strong id="big">Prêt à démarrer</strong>
-          <span id="small">Connecte tes enceintes en Bluetooth, puis clique sur Démarrer.</span>
+      <header>
+        <div class="lcd" id="lcd" role="status">
+          <i class="sign" aria-hidden="true">!</i>
+          <div>
+            <strong id="big">Prêt à démarrer</strong>
+            <span id="small">Connecte tes enceintes en Bluetooth, puis clique sur Démarrer.</span>
+          </div>
+          <button class="go" id="act" hidden></button>
+          <button
+            class="close"
+            id="close"
+            hidden
+            title="Fermer le message"
+            aria-label="Fermer le message"
+          ></button>
+          <span class="gap"></span>
+          <button id="undo" disabled title="Annuler (Cmd + Z)">Annuler</button>
+          <button id="rem" aria-pressed="false">Télécommande</button>
+          <button class="go" id="start">Démarrer</button>
         </div>
-        <button class="go" id="act" hidden></button>
-        <button id="undo" disabled title="Annuler (Cmd + Z)">Annuler</button>
-        <button id="rem" aria-pressed="false">Télécommande</button>
-        <button class="go" id="start">Démarrer</button>
-      </div>
+        <div class="note" id="through" hidden>
+          <i class="sign" aria-hidden="true">i</i>
+          <div>
+            <strong>Le son passe par Patio</strong>
+            <span>
+              Windows affiche ta musique presque coupée dans le mélangeur de volume, et c'est normal : tes
+              enceintes la reçoivent de Patio. Elle retrouve son volume quand tu le quittes.
+            </span>
+          </div>
+          <button id="throughok">Compris</button>
+        </div>
+      </header>
       <div id="top"></div>
       <div class="spk">
         <div class="row">
@@ -54,7 +76,7 @@
         <img id="qr" alt="QR code de la télécommande" />
         <div class="info">
           <h2>Télécommande</h2>
-          <p>Scanne ce code avec l'appareil photo de ton téléphone, sur le même Wi-Fi que le Mac.</p>
+          <p>Scanne ce code avec l'appareil photo de ton téléphone, sur le même Wi-Fi que l'ordinateur.</p>
           <input id="addr" readonly aria-label="Adresse de la télécommande" />
           <p>
             Ce lien contient un code secret : ne le partage qu'avec les personnes qui peuvent changer ta

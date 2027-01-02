@@ -124,7 +124,7 @@ def test_windows_wording(browser):
     page.wait_for_timeout(800)
     assert page.evaluate("sent.some(m => m.c === 'ready')")
     texts = page.evaluate("[...document.body.childNodes].map(e => e.textContent) + [...document.querySelectorAll('[title]')].map(e => e.title)")
-    assert "Tout le son du PC" in texts
+    assert "Tout le son de l'ordinateur" in texts
     assert "Ctrl + Z" in texts
     visible = page.inner_text("body").replace("MacBook Pro", "")
     assert "Mac" not in visible and "Cmd" not in visible
@@ -141,3 +141,23 @@ def test_windows_wording(browser):
     page.evaluate("on('remote', { on: true, url: 'http://192.0.2.1:48618/" + "0" * 32 + "/' })")
     assert page.locator("#qr").get_attribute("src").startswith("data:image/png")
     page.close()
+
+
+def test_alert_can_be_closed(mixer):
+    before = mixer.page.inner_text("#big")
+    mixer.receive("error", {"big": "Je ne peux pas lire ce fichier", "small": "Essaie un autre fichier."})
+    assert mixer.page.locator("#lcd.bad .sign").is_visible()
+    mixer.page.get_by_role("button", name="Fermer le message").click()
+    assert mixer.page.inner_text("#big") == before
+    assert not mixer.page.locator("#close").is_visible()
+
+
+def test_note_about_the_windows_mixer(mixer):
+    note = mixer.page.locator("#through")
+    assert not note.is_visible()
+    mixer.receive("duck", {"on": True})
+    assert "Le son passe par Patio" in note.inner_text()
+    assert note.bounding_box()["y"] < mixer.page.locator("#top").bounding_box()["y"] < 250
+    mixer.page.get_by_role("button", name="Compris").click()
+    mixer.receive("duck", {"on": True})
+    assert not note.is_visible()

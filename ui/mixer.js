@@ -9,7 +9,7 @@ const $ = (i) => document.getElementById(i),
     if (x != null) e.textContent = x;
     return e;
   };
-// La même interface sert sur Mac (WebKit) et sur PC (WebView2) : seuls quelques mots changent
+// La même interface sert sur macOS (WebKit) et sur Windows (WebView2) : seuls quelques mots changent
 const WINDOWS = !!window.chrome?.webview;
 const post = (m) => {
   if (WINDOWS) window.chrome.webview.postMessage(m);
@@ -19,7 +19,6 @@ const local = (text) =>
   WINDOWS
     ? String(text)
         .replace(/Réglages Système > Bluetooth/g, 'Paramètres > Bluetooth et appareils')
-        .replace(/\bMac\b/g, 'PC')
         .replace(/\bCmd\b/g, 'Ctrl')
     : text;
 const shortcut = (e) => (WINDOWS ? e.ctrlKey : e.metaKey);
@@ -34,6 +33,7 @@ if (WINDOWS) {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
   curve = (v) => (v / 100) ** 2;
 let onAct = null,
+  calm = [$('big').textContent, $('small').textContent], // dernier message normal, remis quand on ferme une alerte
   msg = { b: '', s: '' },
   spId = 0;
 const say = (b, s, bad, act, fn) => {
@@ -47,7 +47,10 @@ const say = (b, s, bad, act, fn) => {
   $('big').textContent = b;
   if (s != null) $('small').textContent = s;
   $('lcd').classList.toggle('bad', !!bad);
+  $('close').hidden = !bad;
+  if (!bad) calm = [b, msg.s];
 };
+$('close').onclick = () => say(...calm);
 let settings = { master: 70, sp: {}, presets: {}, decks: [{ vol: 85, src: 'com.apple.Music' }] },
   speakers = new Map(),
   apps = [],
@@ -373,7 +376,7 @@ const decks = [0].map((d) => {
   tp0.append(tl, tp);
   pg.append(t0, bar, t1);
   tr.append(prev, play, next, pg);
-  // Sur PC, Windows donne le morceau et les commandes de n'importe quelle app
+  // Windows donne le morceau et les commandes de n'importe quelle app
   const scripted = (o.scripted = () =>
     o.mode === 'live' && (!!SCRIPTED[settings.decks[0].src] || (WINDOWS && !!o.track?.title)));
   const toggle = () => {
@@ -437,7 +440,7 @@ const decks = [0].map((d) => {
     if (o.mode === 'file') list.unshift(['cur', 'Fichier : ' + o.title]);
     for (const a of apps) if (!list.some((l) => l[0] === a.id)) list.push([a.id, a.name]);
     if (cur && cur !== '*' && !list.some((l) => l[0] === cur)) list.push([cur, cur]);
-    list.push(['*', local('Tout le son du Mac')], ['file', 'Charger un fichier…']);
+    list.push(['*', "Tout le son de l'ordinateur"], ['file', 'Charger un fichier…']);
     sel.replaceChildren(
       ...list.map(([v, t]) => {
         const p = createEl('option', '', t);
@@ -977,7 +980,7 @@ function resync(o) {
   syncList = [ref, o];
   $('clicks').setAttribute('aria-pressed', false);
   lock(true);
-  say('Je recale « ' + o.d.name + ' »', 'Fais silence et laisse le Mac là où tu écoutes.');
+  say('Je recale « ' + o.d.name + ' »', "Fais silence et laisse l'ordinateur là où tu écoutes.");
   post({ c: 'sync', uids: [ref.d.uid, o.d.uid] });
 }
 function lock(b) {
@@ -995,7 +998,7 @@ function sync() {
   }
   $('clicks').setAttribute('aria-pressed', false);
   lock(true);
-  say('Synchro en cours', 'Fais silence et laisse le Mac là où tu écoutes.');
+  say('Synchro en cours', "Fais silence et laisse l'ordinateur là où tu écoutes.");
   post({ c: 'sync', uids: syncList.map((o) => o.d.uid) });
 }
 $('auto').onclick = sync;
@@ -1037,6 +1040,11 @@ function wake(auto) {
     n ? 900 : 0,
   );
 }
+$('throughok').onclick = () => {
+  settings.through = true;
+  save();
+  $('through').hidden = true;
+};
 $('start').onclick = () => wake(false);
 $('act').onclick = () => {
   const f = onAct;
@@ -1067,7 +1075,7 @@ function push() {
       ctl = f || o.scripted(),
       low = active().filter((x) => x.bat != null && x.bat <= 15);
     const d = {
-        title: f ? o.title : k?.title || (o.mode === 'live' ? local('Son du Mac') : ''),
+        title: f ? o.title : k?.title || (o.mode === 'live' ? "Son de l'ordinateur" : ''),
         artist: f ? '' : k?.artist || '',
         playing: !!o.playing,
         ctl,
@@ -1098,7 +1106,6 @@ function push() {
         album: f ? '' : k?.album || '',
         pre: presetNames(),
         src: sources().map((x) => x.textContent),
-        pc: WINDOWS,
         cur: sources().findIndex((x) => x.value === o.sel.value),
         undo: past.length > 0,
         redo: future.length > 0,
@@ -1221,6 +1228,10 @@ const app = {
     decks.forEach((o) => {
       if (document.activeElement !== o.sel) o.fill();
     });
+  },
+  // Windows : l'app captée vient d'être baissée dans le mélangeur, on l'explique une fois
+  duck(m) {
+    $('through').hidden = !m.on || !!settings.through;
   },
   keys(m) {
     $('keys').setAttribute('aria-pressed', !!m.on);
@@ -1345,7 +1356,7 @@ const app = {
   step(m) {
     say(
       'Écoute de « ' + (syncList[m.i]?.d.name || '') + ' »',
-      'Fais silence et laisse le Mac là où tu écoutes.',
+      "Fais silence et laisse l'ordinateur là où tu écoutes.",
     );
   },
   synced(m) {
@@ -1359,7 +1370,7 @@ const app = {
       lock(false);
       say(
         "Je n'entends pas « " + syncList[m.bad].d.name + ' »',
-        "Monte son volume ou rapproche le Mac, puis relance la synchro. Tes réglages n'ont pas changé.",
+        "Monte son volume ou rapproche l'ordinateur, puis relance la synchro. Tes réglages n'ont pas changé.",
         true,
       );
       return;

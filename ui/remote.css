@@ -112,8 +112,8 @@ select {
 #msg > div {
   flex: 1;
 }
-#msg.bad b {
-  color: #ffa79f;
+#msg.bad {
+  background: #ff5a4f38;
 }
 #msg p {
   font-size: 14px;

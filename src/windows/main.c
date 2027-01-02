@@ -25,8 +25,7 @@ static ICoreWebView2Controller* gController;
 static ICoreWebView2* gWeb;
 static WCHAR gDir[MAX_PATH], gLocalDir[MAX_PATH];
 static Tap gTap;
-static bool gReady, gSyncing, gPendingDevices, gKeys, gMute, gTest, gTestState, gTapWarned, gRouteWarned,
-    gBalloon;
+static bool gReady, gSyncing, gPendingDevices, gKeys, gMute, gTest, gTestState, gTapWarned, gSilentWarned;
 static int gMaster = 70, gBatteryIn = 4;
 static char *gApps, *gTitle, gRemoteIp[16];
 static bool gPlaying, gControls;
@@ -119,13 +118,20 @@ static bool anySpeaker(void) {
       return true;
   return false;
 }
+static void duckEnd(void) {
+  if (gTap.duck)
+    uiSend("duck", "{\"on\":false}");
+  duckOff();
+  gTap.duck = 0;
+}
 static void updateSource(void) {
+  static int seq, silent;
   if (gEngine->deck[0].mode != D_LIVE) {
-    routeOff();
+    duckEnd();
     return;
   }
   bool all = !strcmp(gTap.app, "*");
-  DWORD pid = all ? GetCurrentProcessId() : appPid(gTap.app);
+  DWORD pid = all ? GetCurrentProcessId() : appPid(gTap.app), playing[64];
   if (gTap.thread && FAILED(gTap.result)) {
     if (!gTapWarned) {
       char t[200];
@@ -135,34 +141,46 @@ static void updateSource(void) {
       uiError("Je ne peux pas capter cette app", t);
       gTapWarned = true;
     }
+    duckEnd();
     tapClose(&gTap);
     gTap.pid = pid;  // on ne réessaie que si l'app redémarre
   }
   if (pid != gTap.pid) {
+    duckEnd();
     if (pid)
       tapStart(&gTap, pid);
     else
       tapClose(&gTap);
   }
-  if (!gTest && gTap.thread && anySpeaker()) {
-    if (routeOn())
-      gRouteWarned = false;
-    else if (!gRouteWarned) {
-      gRouteWarned = true;
-      uiError("Laisse une sortie libre",
-              "L'app choisie joue aussi directement sur une de tes enceintes. Désactive une sortie dans "
-              "Patio, par "
-              "exemple les haut-parleurs du PC : je m'en servirai pour rendre l'original muet.");
-    }
-  } else
-    routeOff();
+  bool hears = gTap.thread && gTap.heard && GetTickCount64() - gTap.heard < 2000;
+  if (gTest || !anySpeaker() || !gTap.thread) {
+    duckEnd();
+    silent = 0;
+    return;
+  }
+  if (!gTap.duck)
+    duckOff();  // l'app a pu se rouvrir avec le volume baissé la dernière fois
+  // On ne touche au volume de l'app qu'une fois sa musique bien reçue
+  if ((hears || gTap.duck) && duckOn(gTap.pid, all)) {
+    if (!gTap.duck)
+      uiSend("duck", "{\"on\":true}");
+    gTap.duck = ++seq;
+  }
+  silent = hears || gTap.duck || !activeSessions(playing, 64) ? 0 : silent + 1;
+  if (silent == 6 && !gSilentWarned) {
+    gSilentWarned = true;
+    uiError("Patio n'entend pas cette app",
+            "Une autre app joue peut-être la musique. Choisis-la dans la liste, ou choisis « Tout le son de "
+            "l'ordinateur ».");
+  }
 }
 static void setSource(const char* app) {
+  duckEnd();
   tapClose(&gTap);
   setDeck(*app ? D_LIVE : D_NONE, NULL, 0);
   snprintf(gTap.app, sizeof gTap.app, "%s", app);
   gTap.deck = &gEngine->deck[0];
-  gTapWarned = false;
+  gTapWarned = gSilentWarned = false;
   mediaFollow(app);
   updateSource();
   Buf b = {0};
@@ -226,10 +244,10 @@ static void fileReady(FileJob* j) {
     bufFmt(&b, i ? ",%.3f" : "%.3f", top / 32768.0);
   }
   bufStr(&b, "]}");
+  duckEnd();
   tapClose(&gTap);
   mediaFollow("");
   setDeck(D_FILE, j->pcm, j->frames);
-  routeOff();
   uiSend("deck", b.s);
   free(j);
 }
@@ -261,7 +279,8 @@ static DWORD WINAPI syncThread(void* arg) {
                   ? "Autorise le micro dans Paramètres > Confidentialité et sécurité > Microphone, pour les "
                     "applications "
                     "de bureau."
-                  : "Je ne trouve pas de micro sur ce PC. Branche-en un, ou règle les décalages à la main.");
+                  : "Je ne trouve pas de micro sur cet ordinateur. Branche-en un, ou règle les décalages à "
+                    "la main.");
   else {
     double lag[MAXSP] = {0}, level[MAXSP] = {0};
     int bad = engineSync(gEngine, j->sp, j->n, &m->mic, lag, level, syncStep, NULL);
@@ -385,7 +404,7 @@ static void remoteAction(const char* what) {
   free(code);
   remoteSetToken(gRemote, token);
   if ((!gRemote->run && !localAddress(gRemoteIp)) || !remoteStart(gRemote, gRemoteIp)) {
-    remoteReplyUi(false, "Connecte le PC au même réseau que ton téléphone, puis réessaie.");
+    remoteReplyUi(false, "Connecte l'ordinateur au même réseau que ton téléphone, puis réessaie.");
     return;
   }
   remoteReplyUi(true, NULL);
@@ -669,7 +688,7 @@ HANDLER(ICoreWebView2NavigationStartingEventHandler, IID_ICoreWebView2Navigation
 HANDLER(ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
         IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*) {
   if (FAILED(a) || !b) {
-    fatal(L"L'affichage n'a pas pu démarrer. Redémarre le PC, puis réessaie.");
+    fatal(L"L'affichage n'a pas pu démarrer. Redémarre l'ordinateur, puis réessaie.");
     return S_OK;
   }
   gController = b;
@@ -706,7 +725,7 @@ HANDLER(ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
   if (FAILED(a) || !b ||
       FAILED(ICoreWebView2Environment_CreateCoreWebView2Controller(
           b, gWin, &gICoreWebView2CreateCoreWebView2ControllerCompletedHandler)))
-    fatal(L"L'affichage n'a pas pu démarrer. Redémarre le PC, puis réessaie.");
+    fatal(L"L'affichage n'a pas pu démarrer. Redémarre l'ordinateur, puis réessaie.");
   return S_OK;
 }
 static void webStart(void) {
@@ -770,8 +789,8 @@ static void shutdownAll(void) {
   done = true;
   for (int i = KEY_UP; i <= KEY_MUTE; i++)
     UnregisterHotKey(gWin, i);
+  duckEnd();
   tapClose(&gTap);
-  routeOff();
   for (int i = 0; i < gOutCount; i++)
     outStop(gOuts[i]);
   remoteStop(gRemote);
@@ -892,15 +911,8 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
                    SWP_NOZORDER | SWP_NOACTIVATE);
       return 0;
     }
-    case WM_CLOSE:  // la musique continue ; Quitter est dans le menu de l'icône
-      ShowWindow(w, SW_HIDE);
-      if (!gBalloon) {
-        gBalloon = true;
-        gTray.uFlags = NIF_INFO;
-        lstrcpyW(gTray.szInfoTitle, L"Patio reste ouvert");
-        lstrcpyW(gTray.szInfo, L"La musique continue. Clic droit sur l'icône pour quitter.");
-        Shell_NotifyIconW(NIM_MODIFY, &gTray);
-      }
+    case WM_CLOSE:
+      DestroyWindow(w);  // la croix quitte vraiment ; réduire la fenêtre garde la musique
       return 0;
     case WM_ENDSESSION:
       if (a)
@@ -922,17 +934,40 @@ static DWORD WINAPI testTimeout(void* arg) {
   testEnd(1, "ECHEC l'interface n'a pas répondu en une minute");
   return 0;
 }
+// Identifie ce fichier : une autre version de Patio, restée ouverte, doit laisser la place
+static HANDLE buildId(void) {
+  IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)GetModuleHandleW(NULL);
+  IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)((BYTE*)dos + dos->e_lfanew);
+  return (HANDLE)(ULONG_PTR)(nt->FileHeader.TimeDateStamp | 1);
+}
+static void replaceOther(HWND w) {
+  DWORD pid = 0;
+  GetWindowThreadProcessId(w, &pid);
+  HANDLE h = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, pid);
+  // La 2.1.0 pouvait laisser le son coupé en partant : on l'arrête net, et routeRecover répare
+  bool first = !GetPropW(w, L"Patio.build");
+  if (!first)
+    PostMessageW(w, WM_COMMAND, MENU_QUIT, 0);
+  if (h && WaitForSingleObject(h, first ? 0 : 10000) != WAIT_OBJECT_0) {
+    TerminateProcess(h, 0);
+    WaitForSingleObject(h, 2000);
+  }
+  if (h)
+    CloseHandle(h);
+}
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
   gTest = args && wcsstr(args, L"--self-test");  // vérifie que l'interface se charge, puis quitte
   if (!gTest) {
     CreateMutexW(NULL, FALSE, L"Patio.instance");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
       HWND w = FindWindowW(L"Patio", NULL);
-      if (w) {
+      if (w && GetPropW(w, L"Patio.build") == buildId()) {
         AllowSetForegroundWindow(ASFW_ANY);
         PostMessageW(w, WM_SHOW, 0, 0);
+        return 0;
       }
-      return 0;
+      if (w)
+        replaceOther(w);
     }
   } else
     CloseHandle(CreateThread(NULL, 0, testTimeout, NULL, 0, NULL));
@@ -946,6 +981,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
   CreateDirectoryW(gDir, NULL);
   CreateDirectoryW(gLocalDir, NULL);
   wsprintfW(gRouteFile, L"%s\\sortie.txt", gDir);
+  wsprintfW(gDuckFile, L"%s\\volumes.txt", gDir);
 
   HICON icon = LoadIconW(inst, MAKEINTRESOURCEW(DATA_ICON));
   WNDCLASSEXW c = {.cbSize = sizeof c,
@@ -964,6 +1000,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
   h = h > sh * 90 / 100 ? sh * 90 / 100 : h;
   gWin = CreateWindowExW(0, L"Patio", L"Patio", WS_OVERLAPPEDWINDOW, (sw - w) / 2, (sh - h) / 2, w, h, NULL,
                          NULL, inst, NULL);
+  SetPropW(gWin, L"Patio.build", buildId());
   BOOL dark = TRUE;
   DwmSetWindowAttribute(gWin, 20, &dark, sizeof dark);
 
@@ -978,8 +1015,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
   gMediaWake = CreateEventW(NULL, FALSE, FALSE, NULL);
   gTap.deck = &gEngine->deck[0];
   if (SUCCEEDED(CoCreateInstance(&ClsEnumerator, NULL, CLSCTX_ALL, &IidEnumerator, (void**)&gEnum))) {
-    if (!gTest)
+    if (!gTest) {
       routeRecover();
+      duckLoad();
+      duckOff();
+    }
     outsRefresh();
     IMMDeviceEnumerator_RegisterEndpointNotificationCallback(gEnum, &gNotify);
   } else if (!gTest) {

@@ -22,7 +22,7 @@ jobs:
       - run: make test
 
   macos:
-    name: App Mac
+    name: App macOS
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v6
@@ -37,6 +37,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v6
+      # Les machines de GitHub n'ont pas de carte son : on en installe une virtuelle
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1.0.6
+        continue-on-error: true
       - run: bash scripts/build-windows.sh
       - run: ./build/windows_test.exe
       - name: Ouvrir l'app et vérifier que l'interface répond

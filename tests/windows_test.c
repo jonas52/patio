@@ -120,20 +120,170 @@ static void testOutputs(void) {
     outStop(gOuts[i]);
   check(!gOuts[0]->sp && SUCCEEDED(outStart(gOuts[0])), "arrêt puis relance");
   outStop(gOuts[0]);
+}
 
-  GetTempPathW(MAX_PATH, gRouteFile);
-  lstrcatW(gRouteFile, L"patio-sortie.txt");
-  outStart(gOuts[0]);
-  bool on = routeOn();
-  check(on && gCarrier && strcmp(gCarrier, gOuts[0]->uid), "l'original part vers une sortie libre");
-  check(GetFileAttributesW(gRouteFile) != INVALID_FILE_ATTRIBUTES, "sortie notée en cas de plantage");
-  free(gCarrier);
-  free(gOldDefault);
-  gCarrier = gOldDefault = NULL;
-  routeRecover();
-  check(!gCarrier && GetFileAttributesW(gRouteFile) == INVALID_FILE_ATTRIBUTES,
-        "son remis après un plantage");
-  outStop(gOuts[0]);
+// --- Baisse de l'original (duck.h), sur un signal fabriqué
+typedef struct {
+  DuckGain d;
+  double phase;
+  float out;  // crête après compensation
+} Sim;
+static void simRun(Sim* s, float level, int seq, double seconds) {
+  float x[960], top = 0;
+  for (int k = 0; k < (int)(seconds * 100); k++) {
+    for (int i = 0; i < 480; i++, s->phase += 2 * M_PI * 440 / SR)
+      x[i * 2] = x[i * 2 + 1] = level * (float)sin(s->phase);
+    duckStep(&s->d, x, 480, SR, seq);
+    for (int i = 0; i < 960; i++)
+      top = fmaxf(top, fabsf(x[i]));
+  }
+  s->out = top;
+}
+static bool about(float a, float b) {
+  return fabsf(a - b) < .05f * b;
+}
+static void testDuck(void) {
+  Sim s = {0};
+  simRun(&s, .5f, 0, 1);
+  check(about(s.out, .5f), "volume normal : rien ne change");
+  simRun(&s, .5f, 1, .1);
+  check(about(s.out, .5f), "pas de coup de volume avant que la baisse arrive");
+  simRun(&s, .5f * DUCK, 1, 1);
+  check(about(s.out, .5f), "app baissée : même volume dans les enceintes");
+  simRun(&s, 0, 1, 20);
+  simRun(&s, .2f * DUCK, 1, 1);
+  check(about(s.out, .2f), "pause puis reprise");
+  simRun(&s, .5f, 1, .3);
+  check(s.out <= .51f, "app remontée d'un coup : pas de son énorme");
+  simRun(&s, .5f * DUCK, 2, .5);
+  check(about(s.out, .5f), "rebaissée : compensée à nouveau");
+  simRun(&s, .5f, 0, .5);
+  check(about(s.out, .5f), "volume rendu à la fin");
+  Sim p = {0};  // PC où la capture se fait avant le volume
+  simRun(&p, .5f, 0, 1);
+  simRun(&p, .5f, 1, 3);
+  simRun(&p, .004f, 1, 2);
+  check(about(p.out, .004f), "capture avant le volume : aucun ajout");
+}
+
+// --- De bout en bout : un autre programme joue une note, Patio la capte et le rend muet
+static void playTone(void) {
+  outsRefresh();
+  char* def = defaultOut();
+  Output* o = outById(def);
+  if (!o || FAILED(outStart(o)))
+    ExitProcess(9);
+  int64_t n = SR * 60;
+  int16_t* pcm = malloc((size_t)n * 4);
+  for (int64_t i = 0; i < n; i++)
+    pcm[i * 2] = pcm[i * 2 + 1] = (int16_t)(12000 * sin(2 * M_PI * 440 * (double)i / SR));
+  Deck* k = &gEngine->deck[0];
+  pthread_mutex_lock(&gEngine->mu);
+  k->pcm = pcm;
+  k->frames = n;
+  k->mode = D_FILE;
+  k->playing = true;
+  pthread_mutex_unlock(&gEngine->mu);
+  Sleep(50000);
+  ExitProcess(0);
+}
+static HANDLE toneStart(DWORD* pid) {
+  WCHAR exe[MAX_PATH], cmd[MAX_PATH + 20];
+  STARTUPINFOW si = {.cb = sizeof si};
+  PROCESS_INFORMATION pi = {0};
+  GetModuleFileNameW(NULL, exe, MAX_PATH);
+  wsprintfW(cmd, L"\"%s\" --note", exe);
+  if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+    return NULL;
+  CloseHandle(pi.hThread);
+  *pid = pi.dwProcessId;
+  Sleep(4000);
+  return pi.hProcess;
+}
+typedef struct {
+  DWORD pid;
+  float vol;
+} VolumeOf;
+static void readVolume(void* ctx, DWORD pid, AudioSessionState state, IAudioSessionControl2* c) {
+  VolumeOf* q = ctx;
+  ISimpleAudioVolume* v = NULL;
+  if (pid == q->pid && SUCCEEDED(IAudioSessionControl2_QueryInterface(c, &IidSimpleVolume, (void**)&v)))
+    ISimpleAudioVolume_GetMasterVolume(v, &q->vol);
+  RELEASE(v);
+}
+static float volumeOf(DWORD pid) {
+  VolumeOf q = {pid, -1};
+  eachSession(readVolume, &q);
+  return q.vol;
+}
+// Niveau de la note sur la dernière demi-seconde captée, et part de bruit
+static double heardTone(Stream* st, double* noise) {
+  uint64_t w = st->w;
+  int n = SR / 2;
+  double a = 0, b = 0, all = 0;
+  for (int i = 0; i < n; i++) {
+    double x = st->l[(w - (uint64_t)n + (uint64_t)i) & RMASK], t = 2 * M_PI * 440 * i / SR;
+    a += x * sin(t) * 2 / n;
+    b += x * cos(t) * 2 / n;
+    all += x * x / n;
+  }
+  double tone = hypot(a, b);
+  *noise = sqrt(fmax(0, all - tone * tone / 2)) / fmax(1e-9, tone);
+  return tone;
+}
+static void testCapture(void) {
+  static Tap tap;
+  DWORD pid = 0;
+  char* before = gEnum ? defaultOut() : NULL;
+  if (!before) {
+    puts("----- aucune sortie audio, capture non testée");
+    return;
+  }
+  GetTempPathW(MAX_PATH, gDuckFile);
+  lstrcatW(gDuckFile, L"patio-volumes.txt");
+  HANDLE child = toneStart(&pid);
+  tap.deck = &gEngine->deck[0];
+  tapStart(&tap, pid);
+  Sleep(2500);
+  if (FAILED(tap.result)) {
+    printf("----- capture refusée par ce Windows (%08lx), non testée\n", (unsigned long)tap.result);
+    TerminateProcess(child, 0);
+    tapClose(&tap);
+    return;
+  }
+  double noise, l0 = heardTone(tap.deck->live, &noise);
+  printf("      capte : niveau %.4f, bruit %.4f, volume %.4f\n", l0, noise, volumeOf(pid));
+  check(tap.heard && l0 > .05, "musique d'une autre app captée");
+  check(duckOn(pid, false), "app baissée");
+  tap.duck = 1;
+  Sleep(2000);
+  double l1 = heardTone(tap.deck->live, &noise);
+  printf("      baissee : niveau %.4f, bruit %.5f, volume %.4f\n", l1, noise, volumeOf(pid));
+  check(volumeOf(pid) > 0 && volumeOf(pid) < .01, "original presque muet");
+  check(fabs(l1 / l0 - 1) < .1, "même niveau dans les enceintes");
+  check(noise < .01, "son intact malgré la compensation");
+  check(!duckOn(pid, false), "aucun réglage répété inutilement");
+  check(GetFileAttributesW(gDuckFile) != INVALID_FILE_ATTRIBUTES, "volume noté en cas de plantage");
+  duckOff();
+  tap.duck = 0;
+  Sleep(1500);
+  double l2 = heardTone(tap.deck->live, &noise);
+  printf("      rendue : niveau %.4f, volume %.4f\n", l2, volumeOf(pid));
+  check(volumeOf(pid) > .99f, "volume rendu à l'app");
+  check(fabs(l2 / l0 - 1) < .1, "même niveau après");
+  check(GetFileAttributesW(gDuckFile) == INVALID_FILE_ATTRIBUTES, "rien ne reste noté");
+
+  duckOn(pid, false);
+  TerminateProcess(child, 0);
+  Sleep(1000);
+  duckOff();
+  tapClose(&tap);
+  child = toneStart(&pid);
+  printf("      app fermee puis rouverte : volume %.4f\n", volumeOf(pid));
+  check(volumeOf(pid) > .99f, "une app fermée retrouve son volume toute seule");
+  TerminateProcess(child, 0);
+  char* after = defaultOut();
+  check(after && !strcmp(before, after), "sortie de Windows inchangée");
 }
 
 // Une seconde et demie de la 440 Hz en mono 44,1 kHz : il faut donc aussi la convertir
@@ -163,6 +313,12 @@ static void writeWav(WCHAR* path) {
 
 int wmain(int argc, WCHAR** argv) {
   initSinc();
+  if (argc > 1 && !wcscmp(argv[1], L"--note")) {
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    CoCreateInstance(&ClsEnumerator, NULL, CLSCTX_ALL, &IidEnumerator, (void**)&gEnum);
+    gEngine = engineNew();
+    playTone();
+  }
   testJson();
   testKinds();
   CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
@@ -185,7 +341,9 @@ int wmain(int argc, WCHAR** argv) {
     free(p);
   }
   check(!fileDecode(L"absent.mp3", &(int64_t){0}), "fichier absent refusé");
+  testDuck();
   testOutputs();
+  testCapture();
   puts(fails ? "Des tests ont échoué" : "Tous les tests passent");
   fflush(stdout);
   ExitProcess((UINT)fails);

@@ -139,33 +139,91 @@ h2 {
   flex: 1;
 }
 /* bandeau */
-.lcd {
+header {
   grid-column: 1/-1;
-  display: flex;
-  gap: 18px;
-  align-items: center;
+  display: grid;
+  gap: 10px;
 }
-.lcd > div:first-child {
-  flex: 1;
+.lcd,
+.note {
   display: flex;
   gap: 12px;
-  align-items: baseline;
+  align-items: center;
 }
-.lcd strong {
+.lcd {
+  min-height: 64px;
+  padding-block: 11px;
+  border-radius: 18px;
+}
+.lcd > div,
+.note > div {
+  display: grid;
+  gap: 3px;
+}
+.lcd strong,
+.note strong {
   font: 700 19px/1.15 var(--lab);
-  white-space: nowrap;
 }
-.lcd span {
+.lcd div span,
+.note div span {
   color: var(--soft);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-wrap: pretty;
 }
-.lcd.bad strong {
-  color: #ffa79f;
+.gap {
+  flex: 1;
 }
-.lcd.bad span {
-  white-space: normal;
+.sign {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 800 17px/1 var(--lab);
+  color: #1a1012;
+  background: var(--c2);
+}
+.lcd .sign {
+  display: none;
+  background: #ff8d82;
+}
+/* alerte : le message devient une carte, les boutons ne bougent pas */
+.lcd.bad {
+  position: relative;
+  padding-left: 16px;
+  background: linear-gradient(90deg, #ff5a4f3d, #ff5a4f14 60%, #0000 85%);
+}
+.lcd.bad .sign {
+  display: grid;
+}
+.note {
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: #ffffff14;
+}
+.note > div {
+  flex: 1;
+}
+.close {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.close::before,
+.close::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 15px;
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+.close::after {
+  transform: rotate(-45deg);
 }
 .lcd button.go {
   padding: 11px 24px;

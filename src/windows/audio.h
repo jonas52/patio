@@ -14,6 +14,7 @@ typedef struct _AMMediaType AM_MEDIA_TYPE;  // les MinGW récents la veulent qua
 #include <tlhelp32.h>
 
 #include "common.h"
+#include "duck.h"
 
 #define GUID_(name, a, b, c, ...) static const GUID name = {a, b, c, {__VA_ARGS__}}
 GUID_(ClsEnumerator, 0xBCDE0395, 0xE52F, 0x467C, 0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E);
@@ -24,6 +25,7 @@ GUID_(IidCaptureClient, 0xC8ADBD64, 0xE71E, 0x48A0, 0xA4, 0xDE, 0x18, 0x5C, 0x39
 GUID_(IidEndpointVolume, 0x5CDF2C82, 0x841E, 0x4546, 0x97, 0x22, 0x0C, 0xF7, 0x40, 0x78, 0x22, 0x9A);
 GUID_(IidSessionManager, 0x77AA99A0, 0x1BD6, 0x484F, 0x8B, 0xC7, 0x2C, 0x65, 0x4C, 0x9A, 0x9B, 0x6F);
 GUID_(IidSessionControl2, 0xBFB7FF88, 0x7239, 0x4FC9, 0x8F, 0xA2, 0x07, 0xC9, 0x50, 0xBE, 0x9C, 0x6D);
+GUID_(IidSimpleVolume, 0x87CE5498, 0x68D6, 0x44E5, 0x92, 0x15, 0x6D, 0xA4, 0x7E, 0xF8, 0x83, 0xD8);
 GUID_(IidCompletion, 0x41D949AB, 0x9862, 0x444A, 0x80, 0xF6, 0xC2, 0x61, 0x33, 0x4D, 0xA5, 0xEB);
 GUID_(IidAgile, 0x94EA2B94, 0xE9CC, 0x49E0, 0xC0, 0xFF, 0xEE, 0x64, 0xCA, 0x8F, 0x5B, 0x90);
 GUID_(IidUnknown, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46);
@@ -311,8 +313,8 @@ static char* outsJson(void) {
   return b.s;
 }
 
-// --- Aiguillage. Windows ne sait pas rendre muette une app que l'on capte : elle continue de jouer
-// sur la sortie par défaut. On choisit donc une sortie que Patio n'utilise pas, et on la coupe.
+// --- Réparation. La version 2.1.0 changeait la sortie par défaut et la coupait. Si elle s'est arrêtée
+// brutalement, son fichier est resté : on remet tout comme avant, une fois.
 typedef struct {
   struct PolicyVtbl* lpVtbl;
 } Policy;
@@ -324,7 +326,6 @@ struct PolicyVtbl {
   HRESULT(WINAPI* SetDefaultEndpoint)(Policy*, const WCHAR*, ERole);
 };
 static char *gCarrier, *gOldDefault;
-static BOOL gOldMute;
 static WCHAR gRouteFile[MAX_PATH];
 
 static bool setDefaultOut(const char* uid) {
@@ -352,21 +353,10 @@ static BOOL setMute(const char* uid, BOOL on) {  // renvoie l'état précédent
   RELEASE(d);
   return old;
 }
-static void routeSave(void) {  // pour remettre le son même si Patio s'arrête brutalement
-  if (!gCarrier) {
-    DeleteFileW(gRouteFile);
-    return;
-  }
-  FILE* f = _wfopen(gRouteFile, L"wb");
-  if (!f)
-    return;
-  fprintf(f, "%s\n%d\n%s\n", gCarrier, (int)gOldMute, gOldDefault ? gOldDefault : "");
-  fclose(f);
-}
 static void routeOff(void) {
   if (!gCarrier)
     return;
-  setMute(gCarrier, gOldMute);
+  setMute(gCarrier, FALSE);
   if (gOldDefault && strcmp(gOldDefault, gCarrier)) {
     IMMDevice* d = deviceById(gEnum, gOldDefault);
     DWORD state = 0;
@@ -377,7 +367,7 @@ static void routeOff(void) {
   free(gCarrier);
   free(gOldDefault);
   gCarrier = gOldDefault = NULL;
-  routeSave();
+  DeleteFileW(gRouteFile);
 }
 static void routeRecover(void) {
   FILE* f = _wfopen(gRouteFile, L"rb");
@@ -389,47 +379,11 @@ static void routeRecover(void) {
       b[0] = 0;
     a[strcspn(a, "\r\n")] = b[strcspn(b, "\r\n")] = 0;
     gCarrier = strdup(a);
-    gOldMute = atoi(m);
     gOldDefault = *b ? strdup(b) : NULL;
   }
   fclose(f);
   routeOff();
 }
-// Renvoie false s'il n'existe aucune sortie libre
-static bool routeOn(void) {
-  char* def = defaultOut();
-  Output* d = outById(def);
-  if (gCarrier && def && !strcmp(def, gCarrier) && d && !d->sp) {
-    setMute(gCarrier, TRUE);
-    free(def);
-    return true;
-  }
-  Output* best = d && !d->sp && strcmp(d->kind, "bt") ? d : NULL;
-  static const char* RANK[] = {"interne", "autre", "virtuel", "bt"};
-  for (int k = 0; k < 4 && !best; k++)
-    for (int i = 0; i < gOutCount && !best; i++)
-      if (!gOuts[i]->sp && !strcmp(gOuts[i]->kind, RANK[k]))
-        best = gOuts[i];
-  if (!best) {
-    free(def);
-    return false;
-  }
-  char* keep = gOldDefault ? strdup(gOldDefault) : def ? strdup(def) : NULL;
-  if (gCarrier) {
-    setMute(gCarrier, gOldMute);
-    free(gCarrier);
-    free(gOldDefault);
-  }
-  gCarrier = strdup(best->uid);
-  gOldDefault = keep;
-  if (!def || strcmp(def, best->uid))
-    setDefaultOut(best->uid);
-  gOldMute = setMute(best->uid, TRUE);
-  routeSave();
-  free(def);
-  return true;
-}
-
 // --- Apps qui jouent du son
 typedef struct {
   DWORD pid, parent;
@@ -467,12 +421,23 @@ static Proc* procRoot(Proc* list, int n, Proc* p) {  // remonte tant que le pare
   }
   return p;
 }
-static int activeSessions(DWORD* pids, int max) {
+static bool inTree(Proc* list, int n, DWORD pid, DWORD root) {
+  for (int k = 0; k < 16 && pid; k++) {
+    if (pid == root)
+      return true;
+    Proc* p = procFind(list, n, pid);
+    if (!p || p->parent == pid)
+      break;
+    pid = p->parent;
+  }
+  return false;
+}
+typedef void (*OnSession)(void* ctx, DWORD pid, AudioSessionState state, IAudioSessionControl2* c);
+static void eachSession(OnSession f, void* ctx) {
   IMMDeviceCollection* list = NULL;
   UINT n = 0;
-  int count = 0;
   if (FAILED(IMMDeviceEnumerator_EnumAudioEndpoints(gEnum, eRender, DEVICE_STATE_ACTIVE, &list)))
-    return 0;
+    return;
   IMMDeviceCollection_GetCount(list, &n);
   for (UINT i = 0; i < n; i++) {
     IMMDevice* d = NULL;
@@ -483,16 +448,16 @@ static int activeSessions(DWORD* pids, int max) {
     if (d && SUCCEEDED(IMMDevice_Activate(d, &IidSessionManager, CLSCTX_ALL, NULL, (void**)&m)) &&
         SUCCEEDED(IAudioSessionManager2_GetSessionEnumerator(m, &en)))
       IAudioSessionEnumerator_GetCount(en, &k);
-    for (int j = 0; j < k && count < max; j++) {
+    for (int j = 0; j < k; j++) {
       IAudioSessionControl* c = NULL;
       IAudioSessionControl2* c2 = NULL;
       AudioSessionState st = AudioSessionStateInactive;
       DWORD pid = 0;
       if (SUCCEEDED(IAudioSessionEnumerator_GetSession(en, j, &c)) &&
-          SUCCEEDED(IAudioSessionControl_GetState(c, &st)) && st == AudioSessionStateActive &&
+          SUCCEEDED(IAudioSessionControl_GetState(c, &st)) &&
           SUCCEEDED(IAudioSessionControl_QueryInterface(c, &IidSessionControl2, (void**)&c2)) &&
           SUCCEEDED(IAudioSessionControl2_GetProcessId(c2, &pid)) && pid && pid != GetCurrentProcessId())
-        pids[count++] = pid;
+        f(ctx, pid, st, c2);
       RELEASE(c2);
       RELEASE(c);
     }
@@ -501,7 +466,152 @@ static int activeSessions(DWORD* pids, int max) {
     RELEASE(d);
   }
   RELEASE(list);
-  return count;
+}
+typedef struct {
+  DWORD* pids;
+  int count, max;
+} PidList;
+static void addActive(void* ctx, DWORD pid, AudioSessionState state, IAudioSessionControl2* c) {
+  PidList* l = ctx;
+  if (state == AudioSessionStateActive && l->count < l->max)
+    l->pids[l->count++] = pid;
+}
+static int activeSessions(DWORD* pids, int max) {
+  PidList l = {pids, 0, max};
+  eachSession(addActive, &l);
+  return l.count;
+}
+
+// --- Volume de l'app captée, voir duck.h
+typedef struct {
+  char* id;  // la session, telle que Windows la retient d'un démarrage à l'autre
+  float vol;
+  ISimpleAudioVolume* ref;  // garde la session en vie si l'app se ferme
+} Ducked;
+typedef struct {
+  Proc* procs;
+  int n;
+  DWORD root;
+  bool all, changed;
+} DuckJob;
+static Ducked gDucked[128];
+static int gDuckedCount;
+static WCHAR gDuckFile[MAX_PATH];
+
+static void duckSave(void) {  // pour rendre son volume à l'app même si Patio s'arrête brutalement
+  if (!gDuckedCount) {
+    DeleteFileW(gDuckFile);
+    return;
+  }
+  FILE* f = _wfopen(gDuckFile, L"wb");
+  if (!f)
+    return;
+  for (int i = 0; i < gDuckedCount; i++)
+    fprintf(f, "%.5f %s\n", gDucked[i].vol, gDucked[i].id);
+  fclose(f);
+}
+static void duckLoad(void) {
+  FILE* f = _wfopen(gDuckFile, L"rb");
+  char line[2048];
+  while (f && gDuckedCount < 128 && fgets(line, sizeof line, f)) {
+    char* id = strchr(line, ' ');
+    if (!id)
+      continue;
+    id[strcspn(id, "\r\n")] = 0;
+    float v = (float)atof(line);
+    if (v > 0 && v <= 1)
+      gDucked[gDuckedCount++] = (Ducked){strdup(id + 1), v, NULL};
+  }
+  if (f)
+    fclose(f);
+}
+static Ducked* duckFind(const char* id) {
+  for (int i = 0; i < gDuckedCount; i++)
+    if (!strcmp(gDucked[i].id, id))
+      return &gDucked[i];
+  return NULL;
+}
+static char* sessionId(IAudioSessionControl2* c) {
+  WCHAR* w = NULL;
+  if (FAILED(IAudioSessionControl2_GetSessionIdentifier(c, &w)) || !w)
+    return NULL;
+  char* s = toUtf8(w);
+  CoTaskMemFree(w);
+  return s;
+}
+static void duckOne(void* ctx, DWORD pid, AudioSessionState state, IAudioSessionControl2* c) {
+  DuckJob* j = ctx;
+  ISimpleAudioVolume* v = NULL;
+  float now = 0;
+  if (j->all ? inTree(j->procs, j->n, pid, GetCurrentProcessId()) : !inTree(j->procs, j->n, pid, j->root))
+    return;
+  char* id = sessionId(c);
+  if (id && SUCCEEDED(IAudioSessionControl2_QueryInterface(c, &IidSimpleVolume, (void**)&v)) &&
+      SUCCEEDED(ISimpleAudioVolume_GetMasterVolume(v, &now)) && now > 0) {
+    Ducked* d = duckFind(id);
+    if (!(d && now <= d->vol * DUCK * 2) && (d || gDuckedCount < 128)) {
+      if (!d) {
+        d = &gDucked[gDuckedCount++];
+        d->id = strdup(id);
+        d->ref = NULL;
+      }
+      RELEASE(d->ref);
+      d->ref = v;
+      ISimpleAudioVolume_AddRef(v);
+      d->vol = now;
+      duckSave();
+      j->changed |= SUCCEEDED(ISimpleAudioVolume_SetMasterVolume(v, now * DUCK, NULL));
+    }
+  }
+  RELEASE(v);
+  free(id);
+}
+static void restoreOne(void* ctx, DWORD pid, AudioSessionState state, IAudioSessionControl2* c) {
+  bool* done = ctx;
+  char* id = sessionId(c);
+  Ducked* d = id ? duckFind(id) : NULL;
+  ISimpleAudioVolume* v = NULL;
+  float now = 1;
+  if (d && SUCCEEDED(IAudioSessionControl2_QueryInterface(c, &IidSimpleVolume, (void**)&v)) &&
+      SUCCEEDED(ISimpleAudioVolume_GetMasterVolume(v, &now)) &&
+      (now > d->vol * DUCK * 2 || SUCCEEDED(ISimpleAudioVolume_SetMasterVolume(v, d->vol, NULL))))
+    done[d - gDucked] = true;
+  RELEASE(v);
+  free(id);
+}
+// Baisse l'app, et la rebaisse si elle a changé de volume. Renvoie true si quelque chose a bougé.
+static bool duckOn(DWORD root, bool all) {
+  DuckJob j = {.root = root, .all = all};
+  j.n = procList(&j.procs);
+  eachSession(duckOne, &j);
+  free(j.procs);
+  return j.changed;
+}
+// Rend les volumes. Une app fermée entre-temps retrouvera le sien quand elle rejouera.
+static void duckOff(void) {
+  bool done[128] = {0};
+  int k = 0;
+  if (!gDuckedCount)
+    return;
+  // D'abord par la référence gardée, qui marche encore si l'app vient de se fermer
+  for (int i = 0; i < gDuckedCount; i++) {
+    Ducked* d = &gDucked[i];
+    float now = 1;
+    if (d->ref && SUCCEEDED(ISimpleAudioVolume_GetMasterVolume(d->ref, &now)) && now <= d->vol * DUCK * 2)
+      ISimpleAudioVolume_SetMasterVolume(d->ref, d->vol, NULL);
+    RELEASE(d->ref);
+  }
+  eachSession(restoreOne, done);
+  for (int i = 0; i < gDuckedCount; i++) {
+    if (done[i])
+      free(gDucked[i].id);
+    else
+      gDucked[k++] = gDucked[i];
+  }
+  if (k != gDuckedCount) {
+    gDuckedCount = k;
+    duckSave();
+  }
 }
 static const WCHAR* appExe(const char* app, WCHAR* buf) {
   if (!strcmp(app, "com.apple.Music"))
@@ -520,7 +630,9 @@ static DWORD appPid(const char* app) {
   int n = procList(&p), k = activeSessions(playing, 64);
   for (int i = 0; i < k && !found; i++) {
     Proc* q = procFind(p, n, playing[i]);
-    if (q && !_wcsicmp(q->exe, exe))
+    // Apple Music peut jouer depuis un second programme
+    if (q && (!_wcsicmp(q->exe, exe) ||
+              (!_wcsicmp(exe, L"AppleMusic.exe") && !_wcsicmp(q->exe, L"AMPLibraryAgent.exe"))))
       found = procRoot(p, n, q)->pid;
   }
   for (int i = 0; i < n && !first; i++)
@@ -570,7 +682,8 @@ static char* appsJson(void) {
   bufStr(&b, "[");
   for (int i = 0; i < k; i++) {
     Proc* q = procFind(p, n, pids[i]);
-    bool skip = !q || !_wcsicmp(q->exe, L"AppleMusic.exe") || !_wcsicmp(q->exe, L"Spotify.exe");
+    bool skip = !q || !_wcsicmp(q->exe, L"AppleMusic.exe") || !_wcsicmp(q->exe, L"AMPLibraryAgent.exe") ||
+                !_wcsicmp(q->exe, L"Spotify.exe");
     for (int j = 0; j < count && !skip; j++)
       skip = !_wcsicmp(seen[j], q->exe);
     if (skip)
@@ -621,6 +734,8 @@ typedef struct {
   Deck* deck;
   HANDLE thread, stop;
   _Atomic long result;
+  _Atomic int duck;         // numéro du dernier changement de volume, 0 si l'app est normale
+  _Atomic ULONGLONG heard;  // dernière fois que du son est arrivé
 } Tap;
 static IAudioClient* tapOpen(DWORD pid, bool exclude, HRESULT* result) {
   typedef HRESULT(WINAPI * Activate)(LPCWSTR, REFIID, PROPVARIANT*, IActivateAudioInterfaceCompletionHandler*,
@@ -669,6 +784,8 @@ static DWORD WINAPI tapThread(void* arg) {
   t->result = h;
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
   static const float zero[2] = {0};
+  float x[1024];
+  DuckGain gain = {0};
   HANDLE wait[2] = {t->stop, ev};
   while (SUCCEEDED(h) && WaitForMultipleObjects(2, wait, FALSE, 200) != WAIT_OBJECT_0) {
     UINT32 n = 0;
@@ -680,8 +797,16 @@ static DWORD WINAPI tapThread(void* arg) {
         break;
       if (n < RING / 2) {
         bool quiet = flags & AUDCLNT_BUFFERFLAGS_SILENT;
-        const float* x = quiet ? zero : (const float*)p;
-        streamPush(t->deck->live, x, x + 1, quiet ? 0 : 2, (int)n);
+        if (quiet)
+          streamPush(t->deck->live, zero, zero, 0, (int)n);
+        for (UINT32 i = 0; i < n && !quiet; i += 512) {
+          int k = (int)(n - i < 512 ? n - i : 512);
+          memcpy(x, p + i * 8, (size_t)k * 8);
+          duckStep(&gain, x, k, SR, t->duck);
+          streamPush(t->deck->live, x, x + 1, 2, k);
+          if (gain.loud > 0.0005f && fabsf(x[0]) + fabsf(x[k]) > 1e-5f)
+            t->heard = GetTickCount64();
+        }
       }
       h = IAudioCaptureClient_ReleaseBuffer(cap, n);
     }
@@ -710,6 +835,8 @@ static void tapStart(Tap* t, DWORD pid) {
   tapClose(t);
   t->pid = pid;
   t->result = S_OK;
+  t->duck = 0;
+  t->heard = 0;
   t->deck->live->rate = SR;
   t->stop = CreateEventW(NULL, TRUE, FALSE, NULL);
   t->thread = CreateThread(NULL, 0, tapThread, t, 0, NULL);
